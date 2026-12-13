@@ -1,0 +1,76 @@
+# Blueprint do Render: serviço web + worker de alertas + PostgreSQL, todos na mesma região.
+# Planos (dez/2026): 0.5c-512mb (antigo "starter") = US$ 7/mês por serviço;
+# 0.1c-256mb (antigo "basic-256mb") = US$ 6/mês para o Postgres.
+# Para economizar, apague o bloco do worker e defina RUN_ALERTS_IN_WEB=true no serviço web.
+services:
+  - type: web
+    name: crm-ecoia
+    runtime: python
+    region: virginia
+    plan: 0.5c-512mb
+    buildCommand: pip install -r requirements.txt
+    startCommand: ./scripts/start.sh
+    healthCheckPath: /healthz
+    autoDeploy: true
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: crm-ecoia-db
+          property: connectionString
+      - key: JWT_SECRET
+        generateValue: true
+      - key: APP_ENV
+        value: production
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: RUN_ALERTS_IN_WEB
+        value: "false"
+      # Preenchidos por você no primeiro deploy; apague BOOTSTRAP_PASSWORD depois.
+      - key: BOOTSTRAP_EMAIL
+        sync: false
+      - key: BOOTSTRAP_PASSWORD
+        sync: false
+      - key: BOOTSTRAP_NAME
+        sync: false
+      - key: TENANT_NAME
+        value: ECOIA
+      - fromGroup: crm-ecoia-whatsapp
+
+  - type: worker
+    name: crm-ecoia-alertas
+    runtime: python
+    region: virginia
+    plan: 0.5c-512mb
+    buildCommand: pip install -r requirements.txt
+    startCommand: python -m app.worker
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: crm-ecoia-db
+          property: connectionString
+      - key: APP_ENV
+        value: production
+      - key: ALERT_HORIZON_DAYS
+        value: "3"
+      - key: WORKER_INTERVAL_SECONDS
+        value: "300"
+      - fromGroup: crm-ecoia-whatsapp
+
+databases:
+  - name: crm-ecoia-db
+    databaseName: crm_ecoia
+    user: crm_ecoia
+    region: virginia
+    plan: 0.1c-256mb
+    ipAllowList: []   # sem acesso externo; só os serviços do Render na mesma região
+
+envVarGroups:
+  # WhatsApp fica DESLIGADO até você preencher tudo e mudar WHATSAPP_ENABLED para true.
+  - name: crm-ecoia-whatsapp
+    envVars:
+      - key: WHATSAPP_ENABLED
+        value: "false"
+      # WHATSAPP_TOKEN, WHATSAPP_PHONE_NUMBER_ID e WHATSAPP_TEMPLATE_NAME: adicione depois,
+      # pelo painel do Render (Environment Groups), nunca no código. Veja o README.
+      - key: WHATSAPP_TEMPLATE_LANGUAGE
+        value: pt_BR

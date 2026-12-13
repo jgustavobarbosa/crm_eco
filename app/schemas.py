@@ -1,0 +1,177 @@
+"""Validação de entrada. Todo PATCH usa um modelo tipado com extra='forbid'."""
+from datetime import datetime
+from decimal import Decimal
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, StringConstraints, field_validator
+
+from app.models import (
+    CHARGE_KINDS, CHARGE_STATUSES, MILESTONE_STATUSES, ROLES, STAGES, VALIDATION_STATUSES,
+)
+
+Role = Literal[ROLES]  # type: ignore[valid-type]
+Stage = Literal[STAGES]  # type: ignore[valid-type]
+Validation = Literal[VALIDATION_STATUSES]  # type: ignore[valid-type]
+MilestoneStatus = Literal[MILESTONE_STATUSES]  # type: ignore[valid-type]
+ChargeStatus = Literal[CHARGE_STATUSES]  # type: ignore[valid-type]
+ChargeKind = Literal[CHARGE_KINDS]  # type: ignore[valid-type]
+
+Money = Annotated[Decimal, Field(ge=0, max_digits=16, decimal_places=2)]
+ShortText = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)]
+Phone = Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^\+?[0-9 ()\-]{8,20}$")]
+
+
+class Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+
+def _blank_to_none(value):
+    if isinstance(value, str) and value.strip() == "":
+        return None
+    return value
+
+
+class LoginInput(Strict):
+    email: EmailStr
+    password: str = Field(min_length=1, max_length=200)
+
+
+class PasswordChange(Strict):
+    current_password: str = Field(min_length=1, max_length=200)
+    new_password: str = Field(min_length=12, max_length=200)
+
+
+class ProfileUpdate(Strict):
+    full_name: str | None = Field(default=None, min_length=2, max_length=160)
+    whatsapp_phone: Phone | None = None
+    whatsapp_opt_in: bool | None = None
+
+    _blank = field_validator("whatsapp_phone", mode="before")(_blank_to_none)
+
+
+class UserCreate(Strict):
+    email: EmailStr
+    full_name: str = Field(min_length=2, max_length=160)
+    password: str = Field(min_length=12, max_length=200)
+    role: Role = "editor"
+
+
+class UserUpdate(Strict):
+    full_name: str | None = Field(default=None, min_length=2, max_length=160)
+    role: Role | None = None
+    active: bool | None = None
+    password: str | None = Field(default=None, min_length=12, max_length=200)
+
+
+class ProjectCreate(Strict):
+    name: str = Field(min_length=2, max_length=160)
+    description: str | None = Field(default=None, max_length=5000)
+    reference_value: Money | None = None
+    reference_note: str | None = Field(default=None, max_length=2000)
+
+
+class ProjectUpdate(Strict):
+    name: str | None = Field(default=None, min_length=2, max_length=160)
+    description: str | None = Field(default=None, max_length=5000)
+    reference_value: Money | None = None
+    reference_note: str | None = Field(default=None, max_length=2000)
+    active: bool | None = None
+
+
+class ModuleCreate(Strict):
+    code: str = Field(min_length=1, max_length=20, pattern=r"^[A-Za-z0-9_\-]+$")
+    name: str = Field(min_length=2, max_length=200)
+    summary: str | None = Field(default=None, max_length=2000)
+    prerequisite: str | None = Field(default=None, max_length=2000)
+    position: int = Field(default=0, ge=0, le=1000)
+
+
+class ModuleUpdate(Strict):
+    name: str | None = Field(default=None, min_length=2, max_length=200)
+    summary: str | None = Field(default=None, max_length=2000)
+    prerequisite: str | None = Field(default=None, max_length=2000)
+    position: int | None = Field(default=None, ge=0, le=1000)
+    active: bool | None = None
+
+
+class _OpportunityFields(Strict):
+    stage: Stage | None = None
+    validation_status: Validation | None = None
+    amount: Money | None = None
+    duration_months: int | None = Field(default=None, ge=1, le=240)
+    probability: int | None = Field(default=None, ge=0, le=100)
+    contract_paths: list[Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]] | None = Field(default=None, max_length=20)
+    modules: list[Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=20)]] | None = Field(default=None, max_length=50)
+    owner_id: int | None = None
+    contact_name: str | None = Field(default=None, max_length=160)
+    contact_email: EmailStr | None = None
+    contact_phone: Phone | None = None
+    next_action: ShortText | None = None
+    next_action_at: datetime | None = None
+    source: str | None = Field(default=None, max_length=200)
+    notes: str | None = Field(default=None, max_length=10000)
+
+    _blank = field_validator(
+        "contact_email", "contact_phone", "next_action_at", "amount", "duration_months",
+        "probability", "owner_id", mode="before",
+    )(_blank_to_none)
+
+
+class OpportunityCreate(_OpportunityFields):
+    project_id: int
+    state: str = Field(min_length=2, max_length=80)
+    name: str = Field(min_length=2, max_length=200)
+    stage: Stage = "Descoberta"
+    validation_status: Validation = "a validar"
+    contract_paths: list[Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]] = Field(default_factory=list, max_length=20)
+    modules: list[Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=20)]] = Field(default_factory=list, max_length=50)
+
+
+class OpportunityUpdate(_OpportunityFields):
+    project_id: int | None = None
+    state: str | None = Field(default=None, min_length=2, max_length=80)
+    name: str | None = Field(default=None, min_length=2, max_length=200)
+
+
+class MilestoneCreate(Strict):
+    opportunity_id: int
+    title: str = Field(min_length=2, max_length=200)
+    due_at: datetime | None = None
+    status: MilestoneStatus = "rascunho"
+    owner_id: int | None = None
+    evidence: str | None = Field(default=None, max_length=5000)
+
+    _blank = field_validator("due_at", "owner_id", mode="before")(_blank_to_none)
+
+
+class MilestoneUpdate(Strict):
+    title: str | None = Field(default=None, min_length=2, max_length=200)
+    due_at: datetime | None = None
+    status: MilestoneStatus | None = None
+    owner_id: int | None = None
+    evidence: str | None = Field(default=None, max_length=5000)
+
+    _blank = field_validator("due_at", "owner_id", mode="before")(_blank_to_none)
+
+
+class ChargeCreate(Strict):
+    opportunity_id: int
+    description: str = Field(min_length=2, max_length=200)
+    kind: ChargeKind = "outro"
+    amount: Money | None = None
+    due_at: datetime | None = None
+    status: ChargeStatus = "rascunho"
+    milestone_id: int | None = None
+
+    _blank = field_validator("due_at", "amount", "milestone_id", mode="before")(_blank_to_none)
+
+
+class ChargeUpdate(Strict):
+    description: str | None = Field(default=None, min_length=2, max_length=200)
+    kind: ChargeKind | None = None
+    amount: Money | None = None
+    due_at: datetime | None = None
+    status: ChargeStatus | None = None
+    milestone_id: int | None = None
+
+    _blank = field_validator("due_at", "amount", "milestone_id", mode="before")(_blank_to_none)

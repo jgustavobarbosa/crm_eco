@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>CRM ECOIA</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/app.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><span class="logo">E</span><div><strong>CRM ECOIA</strong><small>Oportunidades por projeto</small></div></div>
+  <div class="top-actions hidden" id="topActions">
+    <label class="project-pick">Projeto
+      <select id="projectFilter" aria-label="Filtrar por projeto"></select>
+    </label>
+    <span id="identity" class="identity"></span>
+    <button class="btn ghost" data-action="logout">Sair</button>
+  </div>
+</header>
+
+<main>
+  <section id="login" class="card narrow hidden">
+    <h1>Acessar o CRM</h1>
+    <p class="muted">Contas são criadas pelo administrador da equipe. Não há cadastro público.</p>
+    <form id="loginForm" class="stack">
+      <label>E-mail<input name="email" type="email" autocomplete="username" required></label>
+      <label>Senha<input name="password" type="password" autocomplete="current-password" required></label>
+      <button class="btn">Entrar</button>
+      <p id="loginError" class="error" role="alert"></p>
+    </form>
+  </section>
+
+  <div id="app" class="hidden">
+    <nav id="nav" class="tabs" aria-label="Seções">
+      <button data-view="dashboard">Painel</button>
+      <button data-view="opportunities">Oportunidades</button>
+      <button data-view="projects">Projetos e módulos</button>
+      <button data-view="milestones">Marcos</button>
+      <button data-view="charges">Cobranças</button>
+      <button data-view="alerts">Alertas <span id="alertBadge" class="badge hidden"></span></button>
+      <button data-view="team">Equipe</button>
+      <button data-view="audit" class="admin-only">Auditoria</button>
+      <button data-view="account">Minha conta</button>
+    </nav>
+    <p class="notice">Valores e durações são <b>informados</b>, não validados. Não registre dados clínicos, de doadores ou de pacientes.</p>
+    <section id="view" aria-live="polite"></section>
+  </div>
+</main>
+
+<dialog id="dialog">
+  <form id="dialogForm" method="dialog" class="stack">
+    <h2 id="dialogTitle"></h2>
+    <div id="dialogBody" class="form-grid"></div>
+    <p id="dialogError" class="error" role="alert"></p>
+    <div class="row end">
+      <button type="button" class="btn ghost" data-action="close-dialog">Cancelar</button>
+      <button class="btn" id="dialogSubmit">Salvar</button>
+    </div>
+  </form>
+</dialog>
+<div id="toast" class="toast hidden" role="status"></div>
+</body>
+</html>

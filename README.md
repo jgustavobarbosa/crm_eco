@@ -223,7 +223,7 @@ você), `APP_ENV=production`, e o comando `./scripts/start.sh`.
 
 ## Guia de deploy na sua VPS (Docker), passo a passo
 
-Para a VPS Hostinger com domínio próprio (crm.ecoia360.com) e outros serviços já rodando, siga o guia detalhado em [`deploy/vps/GUIA-HOSTINGER.md`](deploy/vps/GUIA-HOSTINGER.md).
+Para a VPS Hostinger com domínio próprio (crm.ecoia360.online) e outros serviços já rodando, siga o guia detalhado em [`deploy/vps/GUIA-HOSTINGER.md`](deploy/vps/GUIA-HOSTINGER.md).
 
 Ótimo para um teste de conceito longo sem custo extra: tudo roda em containers isolados dos
 outros serviços da VPS, com um PostgreSQL só do CRM que não abre porta para fora. Arquivos em

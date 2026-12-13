@@ -12,9 +12,10 @@ funciona.**
 Contexto:
 - Repositório: https://github.com/jgustavobarbosa/crm_eco (branch main). Se for privado, vou te
   passar um token de leitura quando você pedir.
-- Endereço final: https://crm.ecoia360.com.br
-- O DNS fica na Hostinger. O registro A `crm` → IP desta VPS já foi criado por mim (ou ainda vou
-  criar; confira com `getent hosts crm.ecoia360.com.br`).
+- Endereço final: https://crm.ecoia360.online
+- O DNS fica na Hostinger. O registro A `crm` do domínio `ecoia360.online` já aponta para o IP
+  desta VPS (confira com `getent hosts crm.ecoia360.online`). O site www.ecoia360.com.br é outro
+  domínio e não deve ser tocado.
 - E-mail do administrador do CRM: <SEU E-MAIL>. Nome: <SEU NOME>.
 - O repositório tem um instalador pronto: `deploy/vps/install.sh`, e um guia:
   `deploy/vps/GUIA-HOSTINGER.md`. Leia os dois antes de agir.
@@ -27,17 +28,17 @@ Regras:
    existem. Não edite configurações de outros sites. Não rode `apt upgrade`,
    `docker system prune`, `docker compose down` fora da pasta do CRM, nem nada com `-v` que apague volumes de outros projetos.
 3. Instale o CRM em `/opt/crm-ecoia` (clone o repositório lá) e use o instalador:
-   `sudo CRM_DOMAIN=crm.ecoia360.com.br bash deploy/vps/install.sh`.
+   `sudo CRM_DOMAIN=crm.ecoia360.online bash deploy/vps/install.sh`.
    Ele pergunta o e-mail, o nome e a senha do administrador; a senha eu digito no terminal,
    nunca escreva a senha em arquivo nem no chat.
 4. Se o proxy atual for Nginx instalado no sistema, o instalador cria só um arquivo novo para
-   `crm.ecoia360.com.br`, testa com `nginx -t` e só recarrega se o teste passar. Se o proxy
+   `crm.ecoia360.online`, testa com `nginx -t` e só recarrega se o teste passar. Se o proxy
    for outro (Nginx Proxy Manager, Traefik, Caddy, Apache), pare e me explique o que vai fazer
    antes de mexer nele, seguindo o GUIA-HOSTINGER.md.
 5. Antes de qualquer `reload` de proxy, rode o teste de configuração e me mostre o resultado.
    Nunca use `restart` no proxy; use `reload`.
 6. Ao final, confira e me mostre: `docker compose ps` na pasta `deploy/vps`,
-   `curl -s http://127.0.0.1:<porta>/healthz`, `curl -sI https://crm.ecoia360.com.br`,
+   `curl -s http://127.0.0.1:<porta>/healthz`, `curl -sI https://crm.ecoia360.online`,
    e que os sites que já existiam continuam respondendo (teste cada um com `curl -sI`).
 7. Se algo der errado, desfaça só o que você criou (a pasta do CRM, o arquivo novo do proxy e
    a linha nova do cron) e me explique o erro.
@@ -51,5 +52,5 @@ Os mesmos passos, manualmente:
 sudo mkdir -p /opt/crm-ecoia && sudo chown "$USER" /opt/crm-ecoia
 git clone https://github.com/jgustavobarbosa/crm_eco.git /opt/crm-ecoia
 cd /opt/crm-ecoia
-sudo CRM_DOMAIN=crm.ecoia360.com.br bash deploy/vps/install.sh
+sudo CRM_DOMAIN=crm.ecoia360.online bash deploy/vps/install.sh
 ```

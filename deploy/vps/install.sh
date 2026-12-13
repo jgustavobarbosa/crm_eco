@@ -5,7 +5,7 @@
 #   sudo bash deploy/vps/install.sh
 #
 # Opções por variável de ambiente (todas opcionais; o script pergunta o que faltar):
-#   CRM_DOMAIN=crm.ecoia360.com.br  ADMIN_EMAIL=...  ADMIN_NAME=...  ADMIN_PASSWORD=...
+#   CRM_DOMAIN=crm.ecoia360.online  ADMIN_EMAIL=...  ADMIN_NAME=...  ADMIN_PASSWORD=...
 #   CRM_PORT=8080   SKIP_PROXY=1 (não mexe no proxy)   SKIP_CRON=1 (não cria backup diário)
 #   ASSUME_YES=1 (não pede confirmações)   SKIP_BUILD=1 (usa imagem já construída)
 #
@@ -87,7 +87,7 @@ c_info "2/8 Configuração"
 chmod 600 "$ENV_FILE"
 
 CRM_DOMAIN="${CRM_DOMAIN:-$(get_env CRM_DOMAIN)}"
-ask CRM_DOMAIN "Endereço do CRM" "crm.ecoia360.com.br"
+ask CRM_DOMAIN "Endereço do CRM" "crm.ecoia360.online"
 
 CRM_PORT="${CRM_PORT:-$(get_env CRM_PORT)}"
 port_busy() { ss -tlnH "( sport = :$1 )" | grep -q . ; }

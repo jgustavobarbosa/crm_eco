@@ -5,3 +5,5 @@ __pycache__/
 *.db
 .pytest_cache/
 deploy/vps/backups/
+install.log
+backup.log

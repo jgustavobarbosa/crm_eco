@@ -64,6 +64,8 @@ scripts/start.sh     migra, roda o bootstrap (se configurado) e sobe a API
 static/              interface
 tests/               testes automatizados
 render.yaml          Blueprint do Render
+Dockerfile           imagem usada na VPS
+deploy/vps/          docker-compose, proxy (Caddy/Nginx), DuckDNS e backup para VPS
 ```
 
 ## Rodar no seu computador
@@ -218,6 +220,97 @@ Fica desligado até tudo abaixo estar pronto:
 
 Qualquer alternativa precisa das mesmas variáveis: `DATABASE_URL`, `JWT_SECRET` (gerado por
 você), `APP_ENV=production`, e o comando `./scripts/start.sh`.
+
+## Guia de deploy na sua VPS (Docker), passo a passo
+
+Ótimo para um teste de conceito longo sem custo extra: tudo roda em containers isolados dos
+outros serviços da VPS, com um PostgreSQL só do CRM que não abre porta para fora. Arquivos em
+`deploy/vps/`.
+
+### O que você precisa
+- Acesso SSH à VPS, com Docker e o plugin Compose (`docker compose version`). Se não tiver:
+  `curl -fsSL https://get.docker.com | sh`.
+- Um endereço. Grátis: subdomínio no **DuckDNS** (<https://www.duckdns.org>, entre com Google ou
+  GitHub, crie por exemplo `crm-ecoia` e anote o token).
+- HTTPS é obrigatório: o login usa cookie `Secure`, que o navegador só envia por HTTPS.
+
+### Passo 1. Baixar o código na VPS
+```bash
+git clone https://github.com/jgustavobarbosa/crm_eco.git
+cd crm_eco/deploy/vps
+```
+
+### Passo 2. Configurar
+```bash
+cp .env.example .env
+openssl rand -base64 36 | tr -d '/+=' | cut -c1-40   # rode 2x: uma para POSTGRES_PASSWORD, outra para JWT_SECRET
+nano .env
+```
+Preencha `POSTGRES_PASSWORD`, `JWT_SECRET`, `CRM_DOMAIN` (ex.: `crm-ecoia.duckdns.org`),
+`BOOTSTRAP_EMAIL`, `BOOTSTRAP_PASSWORD` (12+ caracteres) e, se usar DuckDNS,
+`DUCKDNS_SUBDOMAIN` (só a parte `crm-ecoia`) e `DUCKDNS_TOKEN`. Se a porta 8080 já estiver em uso
+na VPS, troque `CRM_PORT`.
+
+### Passo 3. Apontar o DNS
+```bash
+./duckdns.sh                      # deve responder OK
+crontab -e                        # e adicione a linha abaixo, com o caminho certo
+*/5 * * * * /home/SEU_USUARIO/crm_eco/deploy/vps/duckdns.sh >/dev/null 2>&1
+```
+(Com IP fixo, o cron é opcional; rodar uma vez já aponta.)
+
+### Passo 4. Subir
+```bash
+docker compose up -d --build
+docker compose ps                 # db, web e worker devem ficar "Up" (web "healthy")
+docker compose logs web | tail    # procure "Administrador criado" e "Application startup complete"
+curl http://127.0.0.1:8080/healthz
+```
+O CRM fica escutando só em `127.0.0.1:8080`; falta publicar com HTTPS (passo 5).
+
+### Passo 5. HTTPS, escolha conforme a sua VPS
+
+**A) Já existe Nginx nas portas 80/443:** use `deploy/vps/nginx-crm.conf` (instruções dentro do
+arquivo) e gere o certificado com `sudo certbot --nginx -d crm-ecoia.duckdns.org`.
+
+**B) Já existe Traefik ou Caddy:** aponte uma rota do seu domínio para `http://127.0.0.1:8080`
+(ou ligue o container `web` à rede do seu proxy).
+
+**C) Nada usa as portas 80/443:** suba o Caddy incluso, que obtém o certificado sozinho:
+`docker compose --profile caddy up -d`.
+
+**D) Não quer abrir portas:** Cloudflare Tunnel (grátis) com `cloudflared` apontando para
+`http://127.0.0.1:8080`. Exige um domínio gerenciado na Cloudflare; o túnel rápido sem domínio
+muda de endereço a cada reinício e não serve para a equipe.
+
+Abra `https://SEU-ENDERECO` e entre com o e-mail e a senha do bootstrap.
+
+### Passo 6. Depois do primeiro acesso
+```bash
+nano .env                         # apague o valor de BOOTSTRAP_PASSWORD
+docker compose up -d              # recria o web sem a senha
+```
+Troque sua senha em **Minha conta** e crie a equipe em **Equipe** (veja o passo 6 do Render).
+
+### Passo 7. Backup diário
+```bash
+./backup.sh                       # testa agora; grava em deploy/vps/backups/
+crontab -e
+0 3 * * * /home/SEU_USUARIO/crm_eco/deploy/vps/backup.sh >> /home/SEU_USUARIO/crm-backup.log 2>&1
+```
+Mantém 14 dias. Copie a pasta `backups/` para fora da VPS de vez em quando. Para restaurar,
+veja o comentário no fim de `backup.sh`.
+
+### Atualizar para uma versão nova
+```bash
+cd crm_eco && git pull && cd deploy/vps && docker compose up -d --build
+```
+As migrações são aplicadas automaticamente quando o `web` sobe.
+
+### Comandos úteis
+`docker compose logs -f web` (logs ao vivo) · `docker compose restart` ·
+`docker compose down` (para tudo, mantém os dados) · **nunca** `docker compose down -v` em
+produção: o `-v` apaga o banco.
 
 ---
 

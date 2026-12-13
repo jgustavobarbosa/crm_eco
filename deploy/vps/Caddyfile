@@ -1,0 +1,5 @@
+# Usado só com o perfil "caddy" (VPS sem outro proxy). HTTPS automático via Let's Encrypt.
+{$CRM_DOMAIN} {
+	encode gzip
+	reverse_proxy web:8000
+}

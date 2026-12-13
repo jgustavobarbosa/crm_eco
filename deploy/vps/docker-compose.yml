@@ -1,0 +1,77 @@
+# CRM ECOIA numa VPS: CRM + worker de alertas + PostgreSQL próprio, isolados dos outros serviços.
+# Uso (nesta pasta):  cp .env.example .env  &&  editar .env  &&  docker compose up -d --build
+name: crm-ecoia
+
+x-app: &app
+  build:
+    context: ../..
+  restart: unless-stopped
+  env_file: .env
+  environment:
+    DATABASE_URL: postgresql+psycopg://crm:${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no .env}@db:5432/crm
+    APP_ENV: production
+  depends_on:
+    db:
+      condition: service_healthy
+  networks: [interna]
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: crm
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: crm
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U crm -d crm"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks: [interna]
+    # sem "ports": o banco não fica acessível de fora da VPS
+
+  web:
+    <<: *app
+    # Só escuta no próprio servidor; o proxy (Nginx/Caddy/Traefik) publica com HTTPS.
+    ports:
+      - "127.0.0.1:${CRM_PORT:-8080}:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz')"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+
+  worker:
+    <<: *app
+    command: ["python", "-m", "app.worker"]
+    # espera o web aplicar as migrações antes de começar
+    depends_on:
+      db:
+        condition: service_healthy
+      web:
+        condition: service_healthy
+
+  # Opcional: só para VPS SEM proxy nas portas 80/443. Ative com: docker compose --profile caddy up -d
+  caddy:
+    profiles: [caddy]
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      CRM_DOMAIN: ${CRM_DOMAIN:?defina CRM_DOMAIN no .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    depends_on: [web]
+    networks: [interna]
+
+volumes:
+  pgdata:
+  caddy_data:
+
+networks:
+  interna:

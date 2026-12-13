@@ -14,6 +14,12 @@ x-app: &app
     db:
       condition: service_healthy
   networks: [interna]
+  # Limites para o CRM nunca disputar memória com os outros serviços da VPS
+  mem_limit: ${CRM_WEB_MEM:-512m}
+  cpus: ${CRM_CPUS:-1.0}
+  logging:
+    driver: json-file
+    options: {max-size: "10m", max-file: "3"}
 
 services:
   db:
@@ -31,13 +37,18 @@ services:
       timeout: 5s
       retries: 20
     networks: [interna]
+    mem_limit: ${CRM_DB_MEM:-512m}
+    cpus: ${CRM_CPUS:-1.0}
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
     # sem "ports": o banco não fica acessível de fora da VPS
 
   web:
     <<: *app
     # Só escuta no próprio servidor; o proxy (Nginx/Caddy/Traefik) publica com HTTPS.
     ports:
-      - "127.0.0.1:${CRM_PORT:-8080}:8000"
+      - "${CRM_BIND:-127.0.0.1}:${CRM_PORT:-8080}:8000"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz')"]
       interval: 10s
@@ -48,6 +59,7 @@ services:
   worker:
     <<: *app
     command: ["python", "-m", "app.worker"]
+    mem_limit: ${CRM_WORKER_MEM:-256m}
     # espera o web aplicar as migrações antes de começar
     depends_on:
       db:

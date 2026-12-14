@@ -1,6 +1,15 @@
 "use strict";
-/* CRM ECOIA — interface sem dependências externas. */
+/* CRM (marca configurável em /brand.js) — interface sem dependências externas. */
 
+const BRAND = window.BRAND || { company: "", product: "CRM", wordmark: [["CRM", "ink"]], symbol: "", tagline: "" };
+function renderBrand() {
+  const word = `<span class="wordmark" aria-label="${esc(BRAND.wordmark.map(w => w[0]).join(""))}">${BRAND.wordmark.map(([t, k]) => `<span class="w-${k === "accent" ? "accent" : "ink"}">${esc(t)}</span>`).join("")}</span>`;
+  $$("[data-brand-logo]").forEach(el => {
+    el.classList.toggle("letter", !!BRAND.symbol_is_letter);
+    el.innerHTML = `${BRAND.symbol ? `<img src="${esc(BRAND.symbol)}" alt="">` : ""}${word}`;
+  });
+  $$("[data-brand-tagline]").forEach(el => { el.textContent = BRAND.tagline; });
+}
 const S = { user: null, meta: null, projects: [], users: [], view: "dashboard", projectId: "" };
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -262,7 +271,7 @@ views.dashboard = async () => {
       <div class="card kpi k3"><span>Alertas não lidos</span><b>${d.unread_alerts}</b></div>
     </div>
     ${proj && proj.reference_value ? `<div class="card"><b>Referência do projeto ${esc(proj.name)}:</b> ${money(proj.reference_value)} <span class="muted">${esc(proj.reference_note || "")}</span></div>` : ""}
-    <div class="card"><div class="row between"><h2>Presença no Brasil ${proj ? "· " + esc(proj.name) : "· visão geral ECOIA"}</h2><button class="btn small ghost" data-action="goto-map">Abrir mapa completo</button></div>
+    <div class="card"><div class="row between"><h2>Presença no Brasil ${proj ? "· " + esc(proj.name) : `· visão geral ${esc(BRAND.company)}`}</h2><button class="btn small ghost" data-action="goto-map">Abrir mapa completo</button></div>
       <div class="map-layout"><div id="dashMap"></div><div id="dashMapSide"></div></div></div>
     <div id="deadlines">${deadlinesTable(d)}</div>
     <div class="grid charts">
@@ -414,7 +423,7 @@ views.map = async () => {
   const sm = data.summary;
   const mode = (k, l) => `<button data-action="map-mode" data-mode="${k}" aria-pressed="${S.mapMode === k}">${l}</button>`;
   $("#view").innerHTML = `
-    <div class="card hero"><div class="row between"><div><h2>${proj ? `Mapa do projeto ${esc(proj.name)}` : "Visão geral ECOIA no Brasil"}</h2>
+    <div class="card hero"><div class="row between"><div><h2>${proj ? `Mapa do projeto ${esc(proj.name)}` : `Visão geral ${esc(BRAND.company)} no Brasil`}</h2>
       <p class="muted">${sm.opportunities} oportunidade(s) em ${sm.states} estado(s) e ${sm.cities} município(s) · ${moneyText(sm.value_informed)} informados${proj ? "" : ` · ${sm.projects.length} projeto(s)`}</p>
       ${!proj ? `<div class="chips">${sm.projects.map(p => `<span class="chip"><i class="sw${projectColor(p).slice(1)}"></i>${esc(p)}</span>`).join("")}</div>` : ""}</div>
       <div class="seg" role="group" aria-label="Colorir o mapa por">${mode("sla", "Situação de prazo")}${mode("count", "Quantidade")}${mode("value", "Valor")}</div></div>
@@ -687,7 +696,7 @@ views.projects = async () => {
       </article>`).join("") || '<p class="muted">Sem módulos cadastrados.</p>'}</div></div>`;
   }));
   $("#view").innerHTML = `
-    <div class="row between"><h2>Projetos da ECOIA</h2>${isAdmin() ? '<button class="btn" data-action="new-project">Novo projeto</button>' : ""}</div>
+    <div class="row between"><h2>Projetos da ${esc(BRAND.company)}</h2>${isAdmin() ? '<button class="btn" data-action="new-project">Novo projeto</button>' : ""}</div>
     ${blocks.join("") || '<p class="muted">Nenhum projeto.</p>'}`;
 };
 
@@ -1141,6 +1150,7 @@ document.addEventListener("click", async e => {
 }, true);
 
 document.addEventListener("DOMContentLoaded", async () => {
+  renderBrand();
   updateThemeButton();
   $("#dialogForm").addEventListener("submit", async e => {
     e.preventDefault();

@@ -117,7 +117,7 @@ DEFAULT_TEMPLATES = [
     {
         "name": "Pedido de atualização da oportunidade",
         "audience": "colaborador",
-        "subject": "[CRM ECOIA] Atualização pedida: {{estado}} / {{orgao}}",
+        "subject": "[CRM {{empresa}}] Atualização pedida: {{estado}} / {{orgao}}",
         "body": (
             "Olá, {{responsavel}}.\n\n"
             "Pode atualizar no CRM a situação da oportunidade {{estado}} / {{orgao}} (projeto {{projeto}})?\n"
@@ -130,7 +130,7 @@ DEFAULT_TEMPLATES = [
     {
         "name": "Lembrete de prazo",
         "audience": "colaborador",
-        "subject": "[CRM ECOIA] Prazo próximo: {{estado}} / {{orgao}}",
+        "subject": "[CRM {{empresa}}] Prazo próximo: {{estado}} / {{orgao}}",
         "body": (
             "Olá, {{responsavel}}.\n\n"
             "Lembrete da oportunidade {{estado}} / {{orgao}}.\n"
@@ -147,7 +147,7 @@ DEFAULT_TEMPLATES = [
             "Prezado(a) {{contato}},\n\n"
             "Agradecemos o contato sobre o {{projeto}}. Seguimos à disposição para os próximos passos "
             "e para esclarecer qualquer dúvida.\n\n"
-            "Atenciosamente,\n{{remetente}}\nECOIA"
+            "Atenciosamente,\n{{remetente}}\n{{empresa}}"
         ),
     },
     {
@@ -158,7 +158,7 @@ DEFAULT_TEMPLATES = [
             "Prezado(a) {{contato}},\n\n"
             "Para darmos continuidade ao {{projeto}}, poderia nos indicar os documentos e o rito "
             "aplicáveis no seu órgão? Assim alinhamos o cronograma com a sua equipe.\n\n"
-            "Atenciosamente,\n{{remetente}}\nECOIA"
+            "Atenciosamente,\n{{remetente}}\n{{empresa}}"
         ),
     },
     {
@@ -169,7 +169,7 @@ DEFAULT_TEMPLATES = [
             "Prezado(a) {{contato}},\n\n"
             "Gostaríamos de confirmar a reunião sobre o {{projeto}}. Por favor, nos informe a melhor "
             "data e horário para a sua equipe.\n\n"
-            "Atenciosamente,\n{{remetente}}\nECOIA"
+            "Atenciosamente,\n{{remetente}}\n{{empresa}}"
         ),
     },
 ]

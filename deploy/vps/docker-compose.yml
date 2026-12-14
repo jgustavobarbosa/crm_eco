@@ -1,6 +1,8 @@
-# CRM ECOIA numa VPS: CRM + worker de alertas + PostgreSQL próprio, isolados dos outros serviços.
+# CRM numa VPS: CRM + worker de alertas + PostgreSQL próprio, isolados dos outros serviços.
+# Cada instalação (ex.: ECOIA e InnovaIA) usa uma pasta própria com o seu .env; CRM_INSTANCE dá
+# nomes diferentes a containers e volumes, então os bancos ficam totalmente separados.
 # Uso (nesta pasta):  cp .env.example .env  &&  editar .env  &&  docker compose up -d --build
-name: crm-ecoia
+name: ${CRM_INSTANCE:-crm-ecoia}
 
 x-app: &app
   build:

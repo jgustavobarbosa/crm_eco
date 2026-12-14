@@ -5,6 +5,7 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy.orm import Session
 
+from app.brand import get_brand
 from app.db import utcnow
 from app.email import EmailChannel
 from app.models import Communication, Opportunity, Project, User
@@ -19,6 +20,7 @@ PLACEHOLDERS = {
     "proxima_acao": "Próxima ação",
     "data_proxima_acao": "Data da próxima ação",
     "remetente": "Quem está enviando",
+    "empresa": "Nome da empresa",
 }
 _PATTERN = re.compile(r"\{\{\s*([a-z_]+)\s*\}\}")
 BR_TZ = ZoneInfo("America/Sao_Paulo")
@@ -34,7 +36,8 @@ def fmt_date(dt: datetime | None) -> str:
 
 def context_for(db: Session, opp: Opportunity | None, sender: User | None) -> dict[str, str]:
     ctx = {k: "" for k in PLACEHOLDERS}
-    ctx["remetente"] = sender.full_name if sender else "Equipe ECOIA"
+    ctx["empresa"] = get_brand().company
+    ctx["remetente"] = sender.full_name if sender else f"Equipe {get_brand().company}"
     ctx["contato"] = "equipe"
     if opp is None:
         return ctx

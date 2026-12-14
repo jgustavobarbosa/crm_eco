@@ -3,6 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.brand import get_brand
 from app.communication import PLACEHOLDERS, context_for, deliver, fmt_date, render
 from app.db import get_db, utcnow
 from app.email import EmailChannel
@@ -183,7 +184,7 @@ def _send_followup_email(db: Session, row: FollowUp, user: User, channel: EmailC
         f"Prazo: {fmt_date(row.due_at)}\n"
         "Responda pelo CRM, em Retornos."
     ) + channel.footer()
-    return channel.send([assignee.email], f"[CRM ECOIA] {prefix}{about}", body,
+    return channel.send([assignee.email], f"[{get_brand().product}] {prefix}{about}", body,
                         reply_to=user.email if user else None)
 
 

@@ -35,6 +35,7 @@ services:
       - key: TENANT_NAME
         value: ECOIA
       - fromGroup: crm-ecoia-whatsapp
+      - fromGroup: crm-ecoia-email
 
   - type: worker
     name: crm-ecoia-alertas
@@ -55,6 +56,7 @@ services:
       - key: WORKER_INTERVAL_SECONDS
         value: "300"
       - fromGroup: crm-ecoia-whatsapp
+      - fromGroup: crm-ecoia-email
 
 databases:
   - name: crm-ecoia-db
@@ -65,6 +67,15 @@ databases:
     ipAllowList: []   # sem acesso externo; só os serviços do Render na mesma região
 
 envVarGroups:
+  # E-mail fica DESLIGADO até você preencher SMTP_HOST e SMTP_FROM (e usuário/senha) no painel.
+  - name: crm-ecoia-email
+    envVars:
+      - key: SMTP_PORT
+        value: "587"
+      - key: SMTP_SECURITY
+        value: starttls
+      # SMTP_HOST, SMTP_USER, SMTP_PASSWORD, SMTP_FROM e APP_URL: adicione pelo painel do
+      # Render (Environment Groups), nunca no código. Veja o README.
   # WhatsApp fica DESLIGADO até você preencher tudo e mudar WHATSAPP_ENABLED para true.
   - name: crm-ecoia-whatsapp
     envVars:

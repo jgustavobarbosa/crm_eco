@@ -10,6 +10,11 @@ from app.worker import process_alerts
 NOW = datetime(2027, 5, 10, 12, 0, tzinfo=timezone.utc)
 
 
+def dated(alerts):
+    """Ignora os alertas de "sem prazo" (testados à parte)."""
+    return [a for a in alerts if a.severity != "sem_prazo"]
+
+
 def _opp(db, world):
     return db.query(Opportunity).filter_by(tenant_id=world["a"].id, state="GO").one()
 
@@ -28,7 +33,7 @@ def test_creates_upcoming_and_overdue_alerts_once(world, db):
     opp.next_action_at = NOW + timedelta(days=1)
     db.commit()
 
-    created = process_alerts(db, now=NOW, horizon_days=3)
+    created = dated(process_alerts(db, now=NOW, horizon_days=3))
     got = sorted((a.kind, a.severity) for a in created)
     assert got == [("charge", "proximo"), ("milestone", "atrasado"), ("milestone", "proximo"), ("next_action", "proximo")]
     assert all(a.tenant_id == t for a in created)
@@ -45,7 +50,7 @@ def test_naive_datetimes_do_not_break(world, db):
     db.add(Milestone(tenant_id=world["a"].id, opportunity_id=opp.id, title="Sem fuso",
                      due_at=datetime(2027, 5, 9, 12, 0)))
     db.commit()
-    created = process_alerts(db, now=NOW, horizon_days=3)
+    created = dated(process_alerts(db, now=NOW, horizon_days=3))
     assert [a.severity for a in created] == ["atrasado"]
 
 
@@ -54,7 +59,7 @@ def test_deleted_items_ignored(world, db):
     db.add(Milestone(tenant_id=world["a"].id, opportunity_id=opp.id, title="Apagado",
                      due_at=NOW, deleted_at=NOW))
     db.commit()
-    assert process_alerts(db, now=NOW, horizon_days=3) == []
+    assert dated(process_alerts(db, now=NOW, horizon_days=3)) == []
 
 
 def test_whatsapp_disabled_by_default_sends_nothing(world, db):
@@ -113,10 +118,10 @@ def test_whatsapp_failure_is_recorded(world, db):
     db.commit()
     calls = []
     created = process_alerts(db, now=NOW, horizon_days=3, channel=_channel(calls, status=401))
-    assert len(created) == 1  # alerta interno criado mesmo com falha externa
+    assert len(dated(created)) == 1  # alerta interno criado mesmo com falha externa
     a = db.query(NotificationAttempt).one()
     assert a.status == "falhou" and "falhou" in a.error
-    assert db.query(Alert).count() == 1
+    assert db.query(Alert).filter(Alert.severity != "sem_prazo").count() == 1
 
 
 def test_alerts_can_run_inside_web_process(monkeypatch):

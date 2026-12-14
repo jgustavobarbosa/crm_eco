@@ -9,7 +9,7 @@ from datetime import datetime
 from decimal import Decimal
 
 from sqlalchemy import (
-    JSON, Boolean, ForeignKey, Integer, Numeric, String, Text, UniqueConstraint,
+    JSON, Boolean, ForeignKey, Integer, Numeric, String, Text, UniqueConstraint, true,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -24,6 +24,9 @@ VALIDATION_STATUSES = ("a validar", "em revisão jurídica", "validado")
 MILESTONE_STATUSES = ("rascunho", "planejado", "em andamento", "concluido", "cancelado")
 CHARGE_STATUSES = ("rascunho", "prevista", "emitida", "pago", "cancelado")
 CHARGE_KINDS = ("assinatura SaaS", "implantação/ativação", "integração opcional", "outro")
+AUDIENCES = ("colaborador", "cliente")
+COMMUNICATION_STATUSES = ("rascunho", "agendado", "enviado", "falhou", "cancelado")
+FOLLOWUP_STATUSES = ("pendente", "respondido", "cancelado")
 
 
 class Tenant(Base):
@@ -45,6 +48,8 @@ class User(Base):
     # Preparação para WhatsApp: só recebe mensagens quem tem telefone e consentimento registrado.
     whatsapp_phone: Mapped[str | None] = mapped_column(String(32))
     whatsapp_opt_in_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    # Alertas por e-mail (internos). Cada colaborador pode desligar no perfil.
+    email_alerts: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true(), nullable=False)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, nullable=False)
 
 
@@ -180,3 +185,60 @@ class AuditLog(Base):
     entity_id: Mapped[int] = mapped_column(Integer, nullable=False)
     details: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, index=True, nullable=False)
+
+
+class MessageTemplate(Base):
+    """Biblioteca de respostas: modelos de e-mail para colaboradores e clientes.
+
+    Campos aceitos no texto: {{orgao}}, {{estado}}, {{projeto}}, {{etapa}}, {{responsavel}},
+    {{contato}}, {{proxima_acao}}, {{data_proxima_acao}}, {{remetente}}.
+    """
+
+    __tablename__ = "message_templates"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    tenant_id: Mapped[int] = mapped_column(ForeignKey("tenants.id"), index=True, nullable=False)
+    name: Mapped[str] = mapped_column(String(160), nullable=False)
+    audience: Mapped[str] = mapped_column(String(20), default="colaborador", nullable=False)
+    subject: Mapped[str] = mapped_column(String(200), nullable=False)
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    deleted_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, nullable=False)
+
+
+class Communication(Base):
+    """Mensagem enviada (ou agendada) a colaboradores ou ao contato do cliente."""
+
+    __tablename__ = "communications"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    tenant_id: Mapped[int] = mapped_column(ForeignKey("tenants.id"), index=True, nullable=False)
+    opportunity_id: Mapped[int | None] = mapped_column(ForeignKey("opportunities.id"), index=True)
+    template_id: Mapped[int | None] = mapped_column(ForeignKey("message_templates.id"))
+    audience: Mapped[str] = mapped_column(String(20), nullable=False)
+    recipients: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
+    subject: Mapped[str] = mapped_column(String(200), nullable=False)
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(String(20), default="agendado", nullable=False)
+    send_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), index=True)
+    sent_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    error: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, nullable=False)
+
+
+class FollowUp(Base):
+    """Cobrança de retorno: pedido de resposta a um colaborador, com prazo e lembretes."""
+
+    __tablename__ = "followups"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    tenant_id: Mapped[int] = mapped_column(ForeignKey("tenants.id"), index=True, nullable=False)
+    opportunity_id: Mapped[int | None] = mapped_column(ForeignKey("opportunities.id"), index=True)
+    assignee_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True, nullable=False)
+    requested_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    request: Mapped[str] = mapped_column(Text, nullable=False)
+    due_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    status: Mapped[str] = mapped_column(String(20), default="pendente", nullable=False)
+    response: Mapped[str | None] = mapped_column(Text)
+    responded_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    deleted_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, nullable=False)

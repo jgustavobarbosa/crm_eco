@@ -9,7 +9,7 @@ from decimal import Decimal
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import Opportunity, Project, ProjectModule
+from app.models import MessageTemplate, Opportunity, Project, ProjectModule
 
 HEMODIGITAL = {
     "name": "HemoDigital",
@@ -111,3 +111,74 @@ def seed_hemodigital(db: Session, tenant_id: int) -> Project:
             db.add(Opportunity(tenant_id=tenant_id, project_id=project.id, **(_COMMON | item)))
     db.flush()
     return project
+
+
+DEFAULT_TEMPLATES = [
+    {
+        "name": "Pedido de atualização da oportunidade",
+        "audience": "colaborador",
+        "subject": "[CRM ECOIA] Atualização pedida: {{estado}} / {{orgao}}",
+        "body": (
+            "Olá, {{responsavel}}.\n\n"
+            "Pode atualizar no CRM a situação da oportunidade {{estado}} / {{orgao}} (projeto {{projeto}})?\n"
+            "Etapa atual: {{etapa}}.\n"
+            "Próxima ação registrada: {{proxima_acao}} (data: {{data_proxima_acao}}).\n\n"
+            "Se algum prazo ainda não estiver definido, registre a data prevista ou marque como \"a validar\".\n\n"
+            "Obrigado,\n{{remetente}}"
+        ),
+    },
+    {
+        "name": "Lembrete de prazo",
+        "audience": "colaborador",
+        "subject": "[CRM ECOIA] Prazo próximo: {{estado}} / {{orgao}}",
+        "body": (
+            "Olá, {{responsavel}}.\n\n"
+            "Lembrete da oportunidade {{estado}} / {{orgao}}.\n"
+            "Próxima ação: {{proxima_acao}}.\n"
+            "Data prevista: {{data_proxima_acao}}.\n\n"
+            "Se o prazo mudou, atualize no CRM.\n\n{{remetente}}"
+        ),
+    },
+    {
+        "name": "Acompanhamento após contato",
+        "audience": "cliente",
+        "subject": "{{projeto}}: acompanhamento",
+        "body": (
+            "Prezado(a) {{contato}},\n\n"
+            "Agradecemos o contato sobre o {{projeto}}. Seguimos à disposição para os próximos passos "
+            "e para esclarecer qualquer dúvida.\n\n"
+            "Atenciosamente,\n{{remetente}}\nECOIA"
+        ),
+    },
+    {
+        "name": "Solicitação de documentos",
+        "audience": "cliente",
+        "subject": "{{projeto}}: documentos para continuidade",
+        "body": (
+            "Prezado(a) {{contato}},\n\n"
+            "Para darmos continuidade ao {{projeto}}, poderia nos indicar os documentos e o rito "
+            "aplicáveis no seu órgão? Assim alinhamos o cronograma com a sua equipe.\n\n"
+            "Atenciosamente,\n{{remetente}}\nECOIA"
+        ),
+    },
+    {
+        "name": "Confirmação de reunião",
+        "audience": "cliente",
+        "subject": "{{projeto}}: confirmação de reunião",
+        "body": (
+            "Prezado(a) {{contato}},\n\n"
+            "Gostaríamos de confirmar a reunião sobre o {{projeto}}. Por favor, nos informe a melhor "
+            "data e horário para a sua equipe.\n\n"
+            "Atenciosamente,\n{{remetente}}\nECOIA"
+        ),
+    },
+]
+
+
+def seed_templates(db: Session, tenant_id: int) -> None:
+    """Cria a biblioteca inicial de respostas, se o espaço ainda não tiver nenhum modelo."""
+    if db.scalar(select(MessageTemplate.id).where(MessageTemplate.tenant_id == tenant_id).limit(1)):
+        return
+    for t in DEFAULT_TEMPLATES:
+        db.add(MessageTemplate(tenant_id=tenant_id, **t))
+    db.flush()

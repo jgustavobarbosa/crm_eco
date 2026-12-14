@@ -20,7 +20,7 @@ from app.config import _bool
 from app.db import get_engine, session
 from app.models import Tenant, User
 from app.security import password_hash
-from app.seed import seed_hemodigital
+from app.seed import seed_hemodigital, seed_templates
 
 
 def main() -> int:
@@ -64,6 +64,7 @@ def main() -> int:
         else:
             print("Administrador já existia; nada alterado nele.")
 
+        seed_templates(db, tenant.id)
         if do_seed:
             seed_hemodigital(db, tenant.id)
             print("Projeto HemoDigital, módulos M1–M8 e oportunidades GO/DF/AM/PA conferidos.")

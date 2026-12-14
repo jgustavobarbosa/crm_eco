@@ -30,6 +30,12 @@ function toDateInput(iso) {
   const p = n => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
+function toDateTimeInput(iso) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  const p = n => String(n).padStart(2, "0");
+  return `${toDateInput(iso)}T${p(d.getHours())}:${p(d.getMinutes())}`;
+}
 function fromDateInput(v) {
   // fim do dia no fuso do navegador, enviado em ISO com fuso
   return v ? new Date(`${v}T23:59:00`).toISOString() : null;
@@ -65,6 +71,18 @@ async function api(path, options = {}) {
     throw new Error(msg);
   }
   return data;
+}
+
+/* ---------------- Tema ---------------- */
+function setTheme(theme) {
+  document.documentElement.setAttribute("data-theme", theme);
+  try { localStorage.setItem("crm-theme", theme); } catch (_) { /* sem armazenamento */ }
+  updateThemeButton();
+}
+function updateThemeButton() {
+  const dark = document.documentElement.getAttribute("data-theme") === "dark";
+  const b = $("#themeBtn");
+  if (b) { b.textContent = dark ? "Tema claro" : "Tema escuro"; b.setAttribute("aria-pressed", String(dark)); }
 }
 
 /* ---------------- Sessão ---------------- */
@@ -105,7 +123,7 @@ function field(f, value) {
     }).join("");
     return `<label class="${cls}">${esc(f.label)}<select name="${f.name}" ${req}>${opts}</select>${help}</label>`;
   }
-  if (f.type === "textarea") return `<label class="${cls}">${esc(f.label)}<textarea name="${f.name}" ${req}>${esc(v)}</textarea>${help}</label>`;
+  if (f.type === "textarea") return `<label class="${cls}">${esc(f.label)}<textarea name="${f.name}" class="${f.cls || ""}" ${req}>${esc(v)}</textarea>${help}</label>`;
   if (f.type === "checks") {
     const chosen = new Set(value || []);
     const boxes = (f.options || []).map(([val, lab]) =>
@@ -126,6 +144,7 @@ function readForm(form, fields) {
     let v = el.value.trim();
     if (f.type === "number") v = v === "" ? null : Number(v);
     else if (f.type === "date") v = fromDateInput(v);
+    else if (f.type === "datetime-local") v = v ? new Date(v).toISOString() : null;
     else if (f.type === "list") v = v ? v.split(/[;,]/).map(x => x.trim()).filter(Boolean) : [];
     else if (f.type === "select" && f.numeric) v = v === "" ? null : Number(v);
     else if (v === "" && f.nullable !== false) v = null;
@@ -158,10 +177,13 @@ function show(view) {
 }
 async function refreshBadge() {
   try {
-    const a = await api("/api/alerts?unread=true");
+    const [a, f] = await Promise.all([api("/api/alerts?unread=true"), api("/api/followups?mine=true&status=pendente")]);
     const b = $("#alertBadge");
     b.textContent = a.length;
     b.classList.toggle("hidden", a.length === 0);
+    const fb = $("#followBadge");
+    fb.textContent = f.length;
+    fb.classList.toggle("hidden", f.length === 0);
   } catch (_) { /* silencioso */ }
 }
 const views = {};
@@ -169,37 +191,92 @@ async function render() { await views[S.view](); }
 const pq = () => (S.projectId ? `project_id=${S.projectId}` : "");
 
 /* ---------------- Painel ---------------- */
-function bars(obj, fmt) {
-  const entries = Object.entries(obj);
+function applyWidths(root = document) {
+  // A CSP bloqueia atributos style no HTML; larguras são aplicadas via JS.
+  $$("[data-w]", root).forEach(el => { el.style.width = el.dataset.w + "%"; });
+}
+function bars(obj, fmt, cls = "") {
+  const entries = Object.entries(obj || {}).filter(([, v]) => Number(v) > 0);
   if (!entries.length) return '<p class="muted">Sem dados.</p>';
   const max = Math.max(...entries.map(([, v]) => Number(v)), 1);
   return `<div class="bars">${entries.map(([k, v]) => `
     <div class="bar-row"><span>${esc(k)}</span>
-      <div class="bar-track"><div class="bar-fill" data-w="${(Number(v) / max) * 100}"></div></div>
+      <div class="bar-track"><div class="bar-fill ${cls}" data-w="${(Number(v) / max) * 100}"></div></div>
       <b>${esc(fmt(v))}</b></div>`).join("")}</div>`;
+}
+function donut(obj, centerLabel) {
+  const entries = Object.entries(obj || {}).filter(([, v]) => Number(v) > 0);
+  const total = entries.reduce((a, [, v]) => a + Number(v), 0);
+  if (!total) return '<p class="muted">Sem dados.</p>';
+  const r = 50, c = 2 * Math.PI * r;
+  let offset = 0;
+  const arcs = entries.map(([, v], i) => {
+    const len = (Number(v) / total) * c;
+    const arc = `<circle class="st${(i % 7) + 1}" cx="65" cy="65" r="${r}" fill="none" stroke-width="18" stroke-dasharray="${len} ${c - len}" stroke-dashoffset="${-offset}" transform="rotate(-90 65 65)"></circle>`;
+    offset += len;
+    return arc;
+  }).join("");
+  return `<div class="donut-wrap"><svg class="donut" viewBox="0 0 130 130" role="img" aria-label="${esc(centerLabel)}">
+    <circle class="track" cx="65" cy="65" r="${r}" fill="none" stroke-width="18"></circle>${arcs}
+    <text x="65" y="72" text-anchor="middle">${total}</text></svg>
+    <div class="legend">${entries.map(([k, v], i) => `<span><i class="sw${(i % 7) + 1}"></i>${esc(k)}: <b>${esc(v)}</b></span>`).join("")}</div></div>`;
+}
+function stacked(obj) {
+  const entries = Object.entries(obj || {});
+  if (!entries.length) return '<p class="muted">Nenhuma cobrança de retorno ainda.</p>';
+  const max = Math.max(...entries.map(([, v]) => v.pendente + v.respondido), 1);
+  return `<div class="bars">${entries.map(([k, v]) => {
+    const late = v.atrasado, onTime = v.pendente - v.atrasado;
+    return `<div class="bar-row"><span>${esc(k)}</span><div class="bar-track">
+      <div class="bar-fill s-danger" data-w="${late / max * 100}"></div><div class="bar-fill s-warn" data-w="${onTime / max * 100}"></div><div class="bar-fill s-ok" data-w="${v.respondido / max * 100}"></div></div>
+      <b>${v.pendente} pend.</b></div>`;
+  }).join("")}</div><p class="help"><span class="pill danger">atrasado</span><span class="pill warn">pendente no prazo</span><span class="pill ok">respondido</span></p>`;
+}
+const DL_CLASS = { "atrasado": "danger", "próximos 30 dias": "warn", "sem prazo": "" };
+const DL_ROW = { "atrasado": "row-danger", "próximos 30 dias": "row-warn", "sem prazo": "row-none" };
+S.dlFilter = "";
+function deadlinesTable(d) {
+  const rows = d.deadlines.filter(x => !S.dlFilter || x.status === S.dlFilter);
+  const c = d.deadline_counts;
+  const chip = (k, label) => `<button class="btn small ${S.dlFilter === k ? "" : "ghost"}" data-action="dl-filter" data-k="${k}">${label}</button>`;
+  return `<div class="card"><div class="row between"><h2>Prazos em destaque</h2>
+    <div class="deadline-head">${chip("", `Todos (${d.deadlines.length})`)}${chip("atrasado", `Atrasados (${c["atrasado"]})`)}${chip("próximos 30 dias", `Próximos 30 dias (${c["próximos 30 dias"]})`)}${chip("sem prazo", `Sem prazo (${c["sem prazo"]})`)}</div></div>
+    <div class="table-wrap"><table><thead><tr><th>Situação</th><th>Tipo</th><th>Item</th><th>Oportunidade</th><th>Prazo</th><th>Responsável</th></tr></thead>
+    <tbody>${rows.map(x => `<tr class="${DL_ROW[x.status]}"><td><span class="pill ${DL_CLASS[x.status]}">${esc(x.status)}</span></td><td>${esc(x.kind)}</td><td><b>${esc(x.title)}</b></td>
+      <td>${esc(x.opportunity || "—")}</td><td>${fmtDate(x.due_at)}</td><td>${esc(x.owner || "não informado")}</td></tr>`).join("") || '<tr><td colspan="6" class="muted">Nada aqui. Tudo em dia.</td></tr>'}</tbody></table></div>
+    <p class="help">"Sem prazo" lista itens em aberto sem data informada: o sistema lembra o responsável toda semana até a data ser preenchida.</p></div>`;
 }
 views.dashboard = async () => {
   const d = await api(`/api/dashboard?${pq()}`);
+  S._dash = d;
   const proj = S.projects.find(p => String(p.id) === String(S.projectId));
-  const barsHtml = bars;
+  const c = d.deadline_counts;
   $("#view").innerHTML = `
     <div class="grid">
-      <div class="card kpi"><span>Oportunidades</span><b>${d.opportunities}</b></div>
-      <div class="card kpi"><span>Soma dos valores informados</span><b>${money(d.pipeline_value_informed)}</b><span>${d.opportunities_without_amount} sem valor</span></div>
-      <div class="card kpi"><span>Marcos atrasados</span><b>${d.overdue_milestones}</b></div>
-      <div class="card kpi"><span>Cobranças em aberto</span><b>${d.open_charges}</b></div>
+      <div class="card kpi accent"><span>Oportunidades</span><b>${d.opportunities}</b></div>
+      <div class="card kpi accent"><span>Soma dos valores informados</span><b title="${esc(d.pipeline_value_informed)}">${moneyText(d.pipeline_value_informed)}</b><span>${d.opportunities_without_amount} sem valor</span></div>
+      <div class="card kpi ${c["atrasado"] ? "danger" : ""}"><span>Prazos atrasados</span><b>${c["atrasado"]}</b></div>
+      <div class="card kpi ${c["próximos 30 dias"] ? "warn" : ""}"><span>Vencem em 30 dias</span><b>${c["próximos 30 dias"]}</b></div>
+      <div class="card kpi"><span>Sem prazo informado</span><b>${c["sem prazo"]}</b></div>
+      <div class="card kpi"><span>Cobranças em aberto</span><b>${d.open_charges}</b><span>${moneyText(d.charges_open_value)} informados</span></div>
       <div class="card kpi"><span>Alertas não lidos</span><b>${d.unread_alerts}</b></div>
     </div>
     ${proj && proj.reference_value ? `<div class="card"><b>Referência do projeto ${esc(proj.name)}:</b> ${money(proj.reference_value)} <span class="muted">${esc(proj.reference_note || "")}</span></div>` : ""}
+    <div id="deadlines">${deadlinesTable(d)}</div>
     <div class="grid charts">
-      <div class="card"><h3>Valor informado por estado</h3>${barsHtml(d.value_by_state, moneyText)}</div>
-      <div class="card"><h3>Oportunidades por etapa</h3>${barsHtml(d.by_stage, v => v)}</div>
-      <div class="card"><h3>Situação de validação</h3>${barsHtml(d.by_validation, v => v)}</div>
-      <div class="card"><h3>Módulos candidatos</h3>${barsHtml(d.module_demand, v => v)}</div>
+      <div class="card"><h3>Funil: oportunidades por etapa</h3>${bars(d.by_stage, v => v)}</div>
+      <div class="card"><h3>Valor informado por etapa</h3>${bars(d.value_by_stage, moneyText)}</div>
+      <div class="card"><h3>Valor informado por estado</h3>${bars(d.value_by_state, moneyText)}</div>
+      <div class="card"><h3>Valor informado por projeto</h3>${bars(d.value_by_project, moneyText)}</div>
+      <div class="card"><h3>Situação de validação</h3>${donut(d.by_validation, "Validação")}</div>
+      <div class="card"><h3>Oportunidades por responsável</h3>${donut(d.by_owner, "Responsáveis")}</div>
+      <div class="card"><h3>Marcos por situação</h3>${donut(d.milestones_by_status, "Marcos")}</div>
+      <div class="card"><h3>Cobranças por situação</h3>${donut(d.charges_by_status, "Cobranças")}</div>
+      <div class="card"><h3>Retornos por colaborador</h3>${stacked(d.followups_by_assignee)}</div>
+      <div class="card"><h3>Módulos candidatos</h3>${bars(d.module_demand, v => v)}</div>
     </div>
     <p class="help">A soma é aritmética sobre valores declarados; não representa receita contratada.</p>`;
-  // A CSP bloqueia atributos style; a largura das barras é aplicada via JS.
-  $$("[data-w]").forEach(el => { el.style.width = el.dataset.w + "%"; });
+  applyWidths();
 };
 
 /* ---------------- Oportunidades ---------------- */
@@ -281,7 +358,7 @@ views.opportunities = async () => {
         <td>${(r.modules || []).map(m => `<span class="pill">${esc(m)}</span>`).join("") || '<span class="muted">—</span>'}</td>
         <td><span class="pill ${r.validation_status === "validado" ? "ok" : "warn"}">${esc(r.validation_status)}</span></td>
         <td>${esc(userName(r.owner_id)) || '<span class="muted">não informado</span>'}</td>
-        <td>${canEdit() ? `<button class="btn small danger" data-action="del-opp" data-id="${r.id}">Excluir</button>` : ""}</td>
+        <td>${canEdit() ? `<div class="row"><button class="btn small ghost" data-action="compose" data-opp="${r.id}">E-mail</button><button class="btn small ghost" data-action="new-followup" data-opp="${r.id}">Cobrar retorno</button><button class="btn small danger" data-action="del-opp" data-id="${r.id}">Excluir</button></div>` : ""}</td>
       </tr>`).join("") || '<tr><td colspan="10" class="muted">Nenhuma oportunidade encontrada.</td></tr>'}</tbody>
     </table></div>`;
   const form = $("#oppFilters");
@@ -410,15 +487,154 @@ views.charges = async () => {
   bindTrackFilter();
 };
 
+/* ---------------- Retornos (cobrança de retorno) ---------------- */
+S.fuMine = false;
+S.fuStatus = "pendente";
+views.followups = async () => {
+  const q = new URLSearchParams();
+  if (S.fuMine || !canEdit()) q.set("mine", "true");
+  if (S.fuStatus) q.set("status", S.fuStatus);
+  const rows = await api(`/api/followups?${q}`);
+  S._followups = rows;
+  const statusOpt = [["pendente", "Pendentes"], ["respondido", "Respondidos"], ["cancelado", "Cancelados"], ["", "Todos"]]
+    .map(([v, l]) => `<option value="${v}" ${v === S.fuStatus ? "selected" : ""}>${l}</option>`).join("");
+  $("#view").innerHTML = `<div class="card"><div class="row between"><h2>Cobrança de retorno</h2>
+      <div class="row">
+        ${canEdit() ? `<label><span><input type="checkbox" id="fuMine" class="inline-check" ${S.fuMine ? "checked" : ""}> Só os meus</span></label>` : ""}
+        <label>Situação<select id="fuStatus">${statusOpt}</select></label>
+        ${canEdit() ? '<button class="btn" data-action="new-followup">Cobrar retorno</button>' : ""}
+      </div></div>
+      <p class="help">Peça um retorno a um colaborador com prazo. ${S.meta.email_configured ? "A pessoa recebe e-mail na hora e lembretes diários quando atrasa." : "E-mail ainda não configurado no servidor: o pedido aparece aqui e nos alertas."} A pessoa responde por aqui.</p></div>
+    ${rows.map(f => {
+      const cls = f.status === "respondido" ? "done" : (f.overdue ? "overdue" : "");
+      const pill = f.status === "respondido" ? '<span class="pill ok">respondido</span>' : f.status === "cancelado" ? '<span class="pill">cancelado</span>' : (f.overdue ? '<span class="pill danger">atrasado</span>' : '<span class="pill warn">pendente</span>');
+      const mine = S.user && f.assignee_id === S.user.id;
+      return `<article class="card followup-card ${cls}"><div class="row between">
+        <div>${pill} <b>${esc(f.assignee_name || "")}</b> <span class="muted">· pedido por ${esc(f.requested_by_name || "—")} · prazo ${fmtDate(f.due_at)}</span>
+          ${f.opportunity_label ? `<div class="help">${esc(f.opportunity_label)}</div>` : ""}
+          <p class="preview">${esc(f.request)}</p>
+          ${f.response ? `<p><b>Resposta</b> <span class="help">${fmtDateTime(f.responded_at)}</span></p><p class="preview">${esc(f.response)}</p>` : ""}</div>
+        <div class="row">
+          ${f.status === "pendente" && (mine || canEdit()) ? `<button class="btn small" data-action="respond-followup" data-id="${f.id}">Responder</button>` : ""}
+          ${f.status === "pendente" && canEdit() && S.meta.email_configured ? `<button class="btn small ghost" data-action="remind-followup" data-id="${f.id}">Enviar lembrete</button>` : ""}
+          ${f.status === "pendente" && canEdit() ? `<button class="btn small ghost" data-action="edit-followup" data-id="${f.id}">Editar</button>` : ""}
+          ${canEdit() ? `<button class="btn small danger" data-action="del-followup" data-id="${f.id}">Excluir</button>` : ""}
+        </div></div></article>`;
+    }).join("") || '<p class="muted card">Nenhuma cobrança de retorno aqui.</p>'}`;
+  const mineBox = $("#fuMine");
+  if (mineBox) mineBox.addEventListener("change", e => { S.fuMine = e.target.checked; render(); });
+  $("#fuStatus").addEventListener("change", e => { S.fuStatus = e.target.value; render(); });
+};
+async function followupDialog(oppId) {
+  const fields = [
+    { name: "assignee_id", label: "Colaborador", type: "select", numeric: true, required: true, options: S.users.filter(u => u.active).map(u => [u.id, u.name]) },
+    { name: "due_at", label: "Prazo para o retorno", type: "date", required: true },
+    { name: "opportunity_id", label: "Oportunidade (opcional)", type: "select", numeric: true, options: [["", "nenhuma"], ...await oppOptions()] },
+    { name: "request", label: "O que você precisa", type: "textarea", required: true, full: true, placeholder: "ex.: Atualizar a data da próxima reunião com o órgão e anexar a ata." },
+    { name: "notify", label: "Avisar por e-mail agora", type: "checkbox", default: true, help: S.meta.email_configured ? "" : "E-mail não configurado: o aviso fica só no sistema." },
+  ];
+  openDialog("Cobrar retorno", fields, { opportunity_id: oppId || "", notify: true }, async v => {
+    const r = await api("/api/followups", { method: "POST", body: v });
+    toast(r.email_sent ? "Retorno cobrado e e-mail enviado." : "Retorno cobrado.");
+    S.view = "followups"; show("followups");
+  }, "Cobrar");
+}
+
+/* ---------------- Comunicação: biblioteca de respostas e envios ---------------- */
+views.comms = async () => {
+  const [tpls, hist, opps] = await Promise.all([api("/api/templates"), api("/api/communications"), oppOptions()]);
+  S._templates = tpls;
+  S._comms = hist;
+  const oppLabel = Object.fromEntries(opps);
+  const ph = Object.keys(S.meta.placeholders || {}).map(k => `<code>{{${esc(k)}}}</code>`).join(" ");
+  const tplCard = t => `<article class="card tpl-card"><div class="row between"><div>
+      <h3>${esc(t.name)} ${t.active ? "" : '<span class="pill">inativo</span>'}</h3>
+      <span class="pill ${t.audience === "cliente" ? "brand" : ""}">${esc(t.audience)}</span> <span class="muted">${esc(t.subject)}</span></div>
+      <div class="row">${canEdit() && t.active ? `<button class="btn small" data-action="compose" data-tpl="${t.id}">Usar</button>` : ""}
+      ${canEdit() ? `<button class="btn small ghost" data-action="edit-template" data-id="${t.id}">Editar</button><button class="btn small danger" data-action="del-template" data-id="${t.id}">Excluir</button>` : ""}</div></div></article>`;
+  const statusCls = { enviado: "ok", falhou: "danger", agendado: "warn", rascunho: "", cancelado: "" };
+  $("#view").innerHTML = `
+    <div class="card"><div class="row between"><h2>Comunicação</h2>
+      <div class="row">${canEdit() ? '<button class="btn ghost" data-action="new-template">Novo modelo</button><button class="btn" data-action="compose">Escrever e-mail</button>' : ""}</div></div>
+      <p class="help">${S.meta.email_configured ? "E-mail configurado: envios saem na hora ou no horário agendado." : "E-mail ainda não configurado no servidor (SMTP): você pode montar rascunhos e agendar; o envio começa quando o administrador configurar."}
+      Campos que o sistema preenche: ${ph}</p></div>
+    <div class="grid charts">
+      <div><h3>Modelos para colaboradores</h3>${tpls.filter(t => t.audience === "colaborador").map(tplCard).join("") || '<p class="muted">Nenhum.</p>'}</div>
+      <div><h3>Modelos para clientes</h3>${tpls.filter(t => t.audience === "cliente").map(tplCard).join("") || '<p class="muted">Nenhum.</p>'}</div>
+    </div>
+    <div class="card table-wrap"><h3>Histórico de envios</h3><table><thead><tr><th>Quando</th><th>Situação</th><th>Assunto</th><th>Para</th><th>Oportunidade</th><th></th></tr></thead>
+    <tbody>${hist.map(c => `<tr><td>${fmtDateTime(c.sent_at || c.send_at || c.created_at)}</td>
+      <td><span class="pill ${statusCls[c.status] || ""}">${esc(c.status)}</span>${c.error ? `<div class="help">${esc(c.error.slice(0, 160))}</div>` : ""}</td>
+      <td><b>${esc(c.subject)}</b> <span class="pill ${c.audience === "cliente" ? "brand" : ""}">${esc(c.audience)}</span></td>
+      <td>${esc((c.recipients || []).join(", "))}</td><td>${esc(oppLabel[c.opportunity_id] || "—")}</td>
+      <td><div class="row"><button class="btn small ghost" data-action="view-comm" data-id="${c.id}">Ver</button>
+        ${canEdit() && ["rascunho", "agendado", "falhou"].includes(c.status) && S.meta.email_configured ? `<button class="btn small" data-action="send-comm" data-id="${c.id}">Enviar agora</button>` : ""}
+        ${canEdit() && ["rascunho", "agendado"].includes(c.status) ? `<button class="btn small danger" data-action="cancel-comm" data-id="${c.id}">Cancelar</button>` : ""}</div></td></tr>`).join("") || '<tr><td colspan="6" class="muted">Nenhum envio ainda.</td></tr>'}</tbody></table></div>`;
+};
+const templateFields = () => [
+  { name: "name", label: "Nome do modelo", required: true },
+  { name: "audience", label: "Público", type: "select", options: S.meta.audiences },
+  { name: "subject", label: "Assunto", required: true, full: true },
+  { name: "body", label: "Texto", type: "textarea", required: true, full: true, cls: "tall",
+    help: "Use os campos entre chaves duplas, ex.: {{contato}}, {{orgao}}, {{proxima_acao}}." },
+  { name: "active", label: "Modelo ativo", type: "checkbox", default: true },
+];
+async function composeDialog({ oppId, tplId } = {}) {
+  if (!S._templates) S._templates = await api("/api/templates");
+  const opps = await oppOptions();
+  const tpls = S._templates.filter(t => t.active);
+  const now = new Date(Date.now() + 3600e3);
+  const fields = [
+    { name: "template_id", label: "Modelo", type: "select", numeric: true, options: [["", "sem modelo"], ...tpls.map(t => [t.id, `${t.audience}: ${t.name}`])] },
+    { name: "opportunity_id", label: "Oportunidade", type: "select", numeric: true, options: [["", "nenhuma"], ...opps] },
+    { name: "audience", label: "Público", type: "select", options: S.meta.audiences },
+    { name: "recipient_user_ids", label: "Colaboradores", type: "checks", options: S.users.filter(u => u.active).map(u => [String(u.id), `${u.name} (${u.email})`]) },
+    { name: "include_contact", label: "Enviar ao contato do cliente cadastrado na oportunidade", type: "checkbox", full: true },
+    { name: "extra_emails", label: "Outros e-mails", type: "list", full: true, help: "Separe por ponto e vírgula." },
+    { name: "subject", label: "Assunto", required: true, full: true },
+    { name: "body", label: "Mensagem", type: "textarea", required: true, full: true, cls: "tall" },
+    { name: "mode", label: "Quando", type: "select", options: [["agora", "Enviar agora"], ["agendar", "Agendar"], ["rascunho", "Salvar como rascunho"]], default: S.meta.email_configured ? "agora" : "rascunho" },
+    { name: "send_at", label: "Data/hora do agendamento", type: "datetime-local", default: toDateTimeInput(now.toISOString()), help: "Usado só quando “Quando” = Agendar." },
+  ];
+  openDialog("Escrever e-mail", fields, { opportunity_id: oppId || "", template_id: tplId || "", audience: "colaborador" }, async v => {
+    v.recipient_user_ids = (v.recipient_user_ids || []).map(Number);
+    if (v.mode !== "agendar") v.send_at = null;
+    const r = await api("/api/communications", { method: "POST", body: v });
+    toast(r.status === "enviado" ? "E-mail enviado." : r.status === "falhou" ? `Falha no envio: ${r.error || ""}` : `Salvo como ${r.status}.`);
+    if (S.view === "comms") render();
+  }, "Confirmar");
+  const form = $("#dialogForm");
+  const fill = async () => {
+    const tid = form.elements.template_id.value;
+    if (!tid) return;
+    const oid = form.elements.opportunity_id.value;
+    const r = await api(`/api/templates/${tid}/render${oid ? `?opportunity_id=${oid}` : ""}`);
+    form.elements.subject.value = r.subject;
+    form.elements.body.value = r.body;
+    form.elements.audience.value = r.audience;
+    form.elements.include_contact.checked = r.audience === "cliente" && !!r.contact_email;
+    if (r.audience === "colaborador" && r.owner_id) {
+      const box = $(`input[name="recipient_user_ids"][value="${r.owner_id}"]`, form);
+      if (box) box.checked = true;
+    }
+  };
+  form.elements.template_id.addEventListener("change", () => fill().catch(e => toast(e.message)));
+  form.elements.opportunity_id.addEventListener("change", () => fill().catch(e => toast(e.message)));
+  if (tplId) fill().catch(e => toast(e.message));
+}
+
 /* ---------------- Alertas ---------------- */
+const SEV = { atrasado: ["danger", "atrasado"], proximo: ["warn", "próximo"], sem_prazo: ["", "sem prazo"] };
 views.alerts = async () => {
   const rows = await api("/api/alerts");
-  $("#view").innerHTML = `<div class="card"><h2>Alertas internos</h2>
-    <p class="help">Gerados pelo worker para marcos, cobranças e próximas ações vencendo em breve ou atrasados. ${S.meta.whatsapp_configured ? "WhatsApp configurado: quem deu consentimento também recebe." : "WhatsApp desligado: nenhuma mensagem externa é enviada."}</p></div>
-    ${rows.map(a => `<article class="card ${a.read_at ? "muted" : ""}"><div class="row between">
-      <div><span class="pill ${a.severity === "atrasado" ? "danger" : "warn"}">${esc(a.severity)}</span> <b>${esc(a.title)}</b><p>${esc(a.body)}</p><span class="help">${fmtDateTime(a.created_at)}</span></div>
+  const channels = [S.meta.email_configured ? "e-mail ligado (resumo por pessoa)" : "e-mail desligado", S.meta.whatsapp_configured ? "WhatsApp ligado para quem autorizou" : "WhatsApp desligado"];
+  $("#view").innerHTML = `<div class="card"><div class="row between"><h2>Alertas</h2>${rows.some(a => !a.read_at) ? '<button class="btn small ghost" data-action="read-all">Marcar todos como lidos</button>' : ""}</div>
+    <p class="help">Gerados automaticamente para marcos, cobranças, próximas ações e retornos vencendo em breve ou atrasados, e toda semana para itens sem prazo informado. Canais: ${esc(channels.join("; "))}.</p></div>
+    ${rows.map(a => { const [cls, lab] = SEV[a.severity] || ["", a.severity]; return `<article class="card ${a.read_at ? "muted" : ""}"><div class="row between">
+      <div><span class="pill ${cls}">${esc(lab)}</span> <b>${esc(a.title)}</b><p>${esc(a.body)}</p><span class="help">${fmtDateTime(a.created_at)}</span></div>
       ${a.read_at ? '<span class="help">lido</span>' : `<button class="btn small ghost" data-action="read-alert" data-id="${a.id}">Marcar como lido</button>`}
-    </div></article>`).join("") || '<p class="muted">Sem alertas.</p>'}`;
+    </div></article>`; }).join("") || '<p class="muted">Sem alertas.</p>'}`;
+  S._alerts = rows;
 };
 
 /* ---------------- Equipe ---------------- */
@@ -452,6 +668,8 @@ views.account = async () => {
       <label>Telefone para WhatsApp<input name="whatsapp_phone" value="${esc(me.whatsapp_phone || "")}" placeholder="+55 62 90000-0000"></label>
       <label><span><input type="checkbox" name="whatsapp_opt_in" ${me.whatsapp_opt_in ? "checked" : ""} class="inline-check"> Autorizo receber alertas do CRM por WhatsApp</span>
         <span class="help">Você pode retirar a autorização a qualquer momento. Sem configuração do administrador, nada é enviado.</span></label>
+      <label><span><input type="checkbox" name="email_alerts" ${me.email_alerts ? "checked" : ""} class="inline-check"> Receber alertas de prazo por e-mail (${esc(me.email)})</span>
+        <span class="help">${S.meta.email_configured ? "Você recebe um resumo por e-mail quando surgem alertas para você." : "O envio de e-mail ainda não foi configurado no servidor."}</span></label>
       <button class="btn">Salvar perfil</button></form></div>
     <div class="card"><h2>Trocar senha</h2><form id="passwordForm" class="stack">
       <label>Senha atual<input name="current_password" type="password" autocomplete="current-password" required></label>
@@ -461,7 +679,7 @@ views.account = async () => {
     e.preventDefault();
     const f = e.target;
     try {
-      await api("/api/auth/me", { method: "PATCH", body: { full_name: f.full_name.value, whatsapp_phone: f.whatsapp_phone.value || null, whatsapp_opt_in: f.whatsapp_opt_in.checked } });
+      await api("/api/auth/me", { method: "PATCH", body: { full_name: f.full_name.value, whatsapp_phone: f.whatsapp_phone.value || null, whatsapp_opt_in: f.whatsapp_opt_in.checked, email_alerts: f.email_alerts.checked } });
       toast("Perfil salvo.");
     } catch (err) { toast(err.message); }
   });
@@ -476,6 +694,62 @@ views.account = async () => {
 const actions = {
   async logout() { try { await api("/api/auth/logout", { method: "POST" }); } catch (_) { /* ignora */ } showLogin(); },
   "close-dialog"() { $("#dialog").close(); },
+  "toggle-theme"() { setTheme(document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark"); },
+  "dl-filter"(el) {
+    S.dlFilter = el.dataset.k;
+    $("#deadlines").innerHTML = deadlinesTable(S._dash);
+  },
+  async "read-all"() {
+    await Promise.all(S._alerts.filter(a => !a.read_at).map(a => api(`/api/alerts/${a.id}/read`, { method: "POST" })));
+    render(); refreshBadge();
+  },
+  "new-followup"(el) { return followupDialog(el.dataset.opp); },
+  "respond-followup"(el) {
+    const f = S._followups.find(x => String(x.id) === el.dataset.id);
+    openDialog("Responder retorno", [{ name: "response", label: "Sua resposta", type: "textarea", required: true, full: true, help: f.request }], null, async v => {
+      await api(`/api/followups/${f.id}/respond`, { method: "POST", body: v }); toast("Resposta registrada."); render(); refreshBadge();
+    }, "Responder");
+  },
+  async "remind-followup"(el) { await api(`/api/followups/${el.dataset.id}/remind`, { method: "POST" }); toast("Lembrete enviado por e-mail."); },
+  "edit-followup"(el) {
+    const f = S._followups.find(x => String(x.id) === el.dataset.id);
+    const fields = [
+      { name: "assignee_id", label: "Colaborador", type: "select", numeric: true, required: true, options: S.users.filter(u => u.active).map(u => [u.id, u.name]) },
+      { name: "due_at", label: "Prazo", type: "date", required: true },
+      { name: "status", label: "Situação", type: "select", options: [["pendente", "pendente"], ["cancelado", "cancelado"]] },
+      { name: "request", label: "Pedido", type: "textarea", required: true, full: true },
+    ];
+    openDialog("Editar cobrança de retorno", fields, f, async v => { await api(`/api/followups/${f.id}`, { method: "PATCH", body: v }); toast("Atualizado."); render(); });
+  },
+  async "del-followup"(el) {
+    if (!confirm("Excluir esta cobrança de retorno?")) return;
+    await api(`/api/followups/${el.dataset.id}`, { method: "DELETE" }); render(); refreshBadge();
+  },
+  compose(el) { return composeDialog({ oppId: el.dataset.opp, tplId: el.dataset.tpl }); },
+  "new-template"() {
+    openDialog("Novo modelo", templateFields(), { audience: "colaborador", active: true }, async v => { await api("/api/templates", { method: "POST", body: v }); toast("Modelo criado."); render(); });
+  },
+  "edit-template"(el) {
+    const t = S._templates.find(x => String(x.id) === el.dataset.id);
+    openDialog(`Editar ${t.name}`, templateFields(), t, async v => { await api(`/api/templates/${t.id}`, { method: "PATCH", body: v }); toast("Modelo salvo."); render(); });
+  },
+  async "del-template"(el) {
+    if (!confirm("Excluir este modelo?")) return;
+    await api(`/api/templates/${el.dataset.id}`, { method: "DELETE" }); render();
+  },
+  "view-comm"(el) {
+    const c = S._comms.find(x => String(x.id) === el.dataset.id);
+    openDialog(c.subject, [{ name: "body", label: `Para: ${(c.recipients || []).join(", ")}`, type: "textarea", full: true, cls: "tall" }], c, async () => {}, "Fechar");
+  },
+  async "send-comm"(el) {
+    const r = await api(`/api/communications/${el.dataset.id}/send`, { method: "POST" });
+    toast(r.status === "enviado" ? "E-mail enviado." : `Falha: ${r.error || ""}`); render();
+  },
+  async "cancel-comm"(el) {
+    if (!confirm("Cancelar este envio?")) return;
+    await api(`/api/communications/${el.dataset.id}/cancel`, { method: "POST" }); render();
+  },
+
   "new-opp"() { return editOpportunity(null); },
   async "open-opp"(el) { const o = await api(`/api/opportunities/${el.dataset.id}`); return editOpportunity(o); },
   async "del-opp"(el) {
@@ -558,6 +832,7 @@ document.addEventListener("click", async e => {
 }, true);
 
 document.addEventListener("DOMContentLoaded", async () => {
+  updateThemeButton();
   $("#dialogForm").addEventListener("submit", async e => {
     e.preventDefault();
     if (!dialogHandler) return;

@@ -4,24 +4,28 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>CRM ECOIA</title>
-  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="/favicon.png" type="image/png">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <script src="/theme.js"></script>
   <link rel="stylesheet" href="/app.css">
   <script src="/app.js" defer></script>
 </head>
 <body>
 <header class="topbar">
-  <div class="brand"><span class="logo">E</span><div><strong>CRM ECOIA</strong><small>Oportunidades por projeto</small></div></div>
+  <div class="brand"><img src="/logo-ecoia.png" alt="ECO.IA 360" width="137" height="38"><span class="divider"></span><div><strong>CRM</strong><small>Oportunidades por projeto</small></div></div>
   <div class="top-actions hidden" id="topActions">
     <label class="project-pick">Projeto
       <select id="projectFilter" aria-label="Filtrar por projeto"></select>
     </label>
     <span id="identity" class="identity"></span>
-    <button class="btn ghost" data-action="logout">Sair</button>
+    <button class="btn ghost small" data-action="logout">Sair</button>
   </div>
+  <button class="theme-btn" data-action="toggle-theme" id="themeBtn" title="Alternar tema claro/escuro">Tema escuro</button>
 </header>
 
 <main>
   <section id="login" class="card narrow hidden">
+    <img class="login-logo" src="/logo-ecoia-vertical.png" alt="ECO.IA 360" width="180" height="156">
     <h1>Acessar o CRM</h1>
     <p class="muted">Contas são criadas pelo administrador da equipe. Não há cadastro público.</p>
     <form id="loginForm" class="stack">
@@ -39,6 +43,8 @@
       <button data-view="projects">Projetos e módulos</button>
       <button data-view="milestones">Marcos</button>
       <button data-view="charges">Cobranças</button>
+      <button data-view="followups">Retornos <span id="followBadge" class="badge hidden"></span></button>
+      <button data-view="comms">Comunicação</button>
       <button data-view="alerts">Alertas <span id="alertBadge" class="badge hidden"></span></button>
       <button data-view="team">Equipe</button>
       <button data-view="audit" class="admin-only">Auditoria</button>

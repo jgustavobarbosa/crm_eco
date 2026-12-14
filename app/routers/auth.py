@@ -30,6 +30,7 @@ def me_payload(db: Session, user: User) -> dict:
         "tenant": tenant.name if tenant else None,
         "whatsapp_phone": user.whatsapp_phone,
         "whatsapp_opt_in": user.whatsapp_opt_in_at is not None,
+        "email_alerts": user.email_alerts,
     }
 
 
@@ -89,6 +90,10 @@ def update_me(data: ProfileUpdate, user: User = Depends(current_user), db: Sessi
             user.whatsapp_opt_in_at = user.whatsapp_opt_in_at or utcnow()
         else:
             user.whatsapp_opt_in_at = None
+    if "email_alerts" in changes:
+        if changes["email_alerts"] is None:
+            raise HTTPException(422, "Informe sim ou não para alertas por e-mail.")
+        user.email_alerts = changes["email_alerts"]
     audit(db, user, "update", "profile", user.id, {
         k: v for k, v in changes.items() if k != "whatsapp_phone"
     } | ({"whatsapp_phone": "alterado"} if "whatsapp_phone" in changes else {}))

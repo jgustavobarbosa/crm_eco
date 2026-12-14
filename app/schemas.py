@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, StringConstraints, field_validator
 
 from app.models import (
-    CHARGE_KINDS, CHARGE_STATUSES, MILESTONE_STATUSES, ROLES, STAGES, VALIDATION_STATUSES,
+    AUDIENCES, CHARGE_KINDS, CHARGE_STATUSES, MILESTONE_STATUSES, ROLES, STAGES, VALIDATION_STATUSES,
 )
 
 Role = Literal[ROLES]  # type: ignore[valid-type]
@@ -15,6 +15,7 @@ Validation = Literal[VALIDATION_STATUSES]  # type: ignore[valid-type]
 MilestoneStatus = Literal[MILESTONE_STATUSES]  # type: ignore[valid-type]
 ChargeStatus = Literal[CHARGE_STATUSES]  # type: ignore[valid-type]
 ChargeKind = Literal[CHARGE_KINDS]  # type: ignore[valid-type]
+Audience = Literal[AUDIENCES]  # type: ignore[valid-type]
 
 Money = Annotated[Decimal, Field(ge=0, max_digits=16, decimal_places=2)]
 ShortText = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)]
@@ -45,6 +46,7 @@ class ProfileUpdate(Strict):
     full_name: str | None = Field(default=None, min_length=2, max_length=160)
     whatsapp_phone: Phone | None = None
     whatsapp_opt_in: bool | None = None
+    email_alerts: bool | None = None
 
     _blank = field_validator("whatsapp_phone", mode="before")(_blank_to_none)
 
@@ -175,3 +177,55 @@ class ChargeUpdate(Strict):
     milestone_id: int | None = None
 
     _blank = field_validator("due_at", "amount", "milestone_id", mode="before")(_blank_to_none)
+
+
+class TemplateCreate(Strict):
+    name: str = Field(min_length=2, max_length=160)
+    audience: Audience = "colaborador"
+    subject: str = Field(min_length=2, max_length=200)
+    body: str = Field(min_length=2, max_length=20000)
+    active: bool = True
+
+
+class TemplateUpdate(Strict):
+    name: str | None = Field(default=None, min_length=2, max_length=160)
+    audience: Audience | None = None
+    subject: str | None = Field(default=None, min_length=2, max_length=200)
+    body: str | None = Field(default=None, min_length=2, max_length=20000)
+    active: bool | None = None
+
+
+class CommunicationCreate(Strict):
+    opportunity_id: int | None = None
+    template_id: int | None = None
+    audience: Audience = "colaborador"
+    recipient_user_ids: list[int] = Field(default_factory=list, max_length=100)
+    include_contact: bool = False
+    extra_emails: list[EmailStr] = Field(default_factory=list, max_length=50)
+    subject: str = Field(min_length=2, max_length=200)
+    body: str = Field(min_length=2, max_length=20000)
+    mode: Literal["agora", "agendar", "rascunho"] = "agora"
+    send_at: datetime | None = None
+
+    _blank = field_validator("opportunity_id", "template_id", "send_at", mode="before")(_blank_to_none)
+
+
+class FollowUpCreate(Strict):
+    assignee_id: int
+    opportunity_id: int | None = None
+    request: str = Field(min_length=2, max_length=5000)
+    due_at: datetime
+    notify: bool = True
+
+    _blank = field_validator("opportunity_id", mode="before")(_blank_to_none)
+
+
+class FollowUpUpdate(Strict):
+    request: str | None = Field(default=None, min_length=2, max_length=5000)
+    due_at: datetime | None = None
+    status: Literal["pendente", "cancelado"] | None = None
+    assignee_id: int | None = None
+
+
+class FollowUpResponse(Strict):
+    response: str = Field(min_length=1, max_length=5000)

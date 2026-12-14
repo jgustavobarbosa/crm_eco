@@ -10,7 +10,7 @@ from sqlalchemy import text
 
 from app.config import get_alert_settings, get_settings
 from app.db import get_engine
-from app.routers import auth, insights, opportunities, projects, tracking, users
+from app.routers import auth, communications, insights, opportunities, projects, tracking, users
 
 log = logging.getLogger("crm")
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
@@ -69,7 +69,8 @@ def healthz():
     return {"status": "ok", "database": "ok"}
 
 
-for r in (auth.router, users.router, projects.router, opportunities.router, tracking.router, insights.router):
+for r in (auth.router, users.router, projects.router, opportunities.router, tracking.router, insights.router,
+          communications.router):
     app.include_router(r)
 
 app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="static")

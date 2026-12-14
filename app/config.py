@@ -102,3 +102,34 @@ def get_whatsapp_settings() -> WhatsAppSettings:
         template_language=os.getenv("WHATSAPP_TEMPLATE_LANGUAGE", "pt_BR").strip(),
         api_version=os.getenv("WHATSAPP_API_VERSION", "v21.0").strip(),
     )
+
+
+@dataclass(frozen=True)
+class EmailSettings:
+    host: str
+    port: int
+    user: str
+    password: str
+    sender: str
+    security: str  # starttls | ssl | none
+    app_url: str
+
+    @property
+    def configured(self) -> bool:
+        return bool(self.host and self.sender)
+
+
+def get_email_settings() -> EmailSettings:
+    security = os.getenv("SMTP_SECURITY", "starttls").strip().lower() or "starttls"
+    if security not in {"starttls", "ssl", "none"}:
+        security = "starttls"
+    default_port = "465" if security == "ssl" else "587"
+    return EmailSettings(
+        host=os.getenv("SMTP_HOST", "").strip(),
+        port=int(os.getenv("SMTP_PORT", "").strip() or default_port),
+        user=os.getenv("SMTP_USER", "").strip(),
+        password=os.getenv("SMTP_PASSWORD", ""),
+        sender=os.getenv("SMTP_FROM", "").strip(),
+        security=security,
+        app_url=os.getenv("APP_URL", "").strip().rstrip("/"),
+    )

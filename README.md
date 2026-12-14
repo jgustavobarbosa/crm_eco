@@ -16,8 +16,12 @@ da ECOIA podem ser criados pela própria tela, cada um com o seu catálogo.
 | Projetos e módulos | Cada projeto tem seu catálogo. Uma oportunidade só aceita módulos do catálogo do seu projeto. |
 | Oportunidades | Estado/UF, órgão, etapa, validação, valor e duração **informados**, probabilidade, vias de contratação, módulos candidatos, responsável, contato, próxima ação, fonte e notas. Filtros, busca e exportação CSV. |
 | Marcos e cobranças | Telas com formulário para criar, editar e excluir. Cobrança pode ser ligada a um marco de aceite da mesma oportunidade. |
-| Painel | Indicadores e gráficos (valor por estado, etapas, validação, demanda por módulo), filtráveis por projeto. |
-| Alertas | Worker cria alertas internos para marcos, cobranças e próximas ações que vencem em até 3 dias ou estão atrasados. |
+| Painel | Indicadores, lista de **prazos em destaque** (atrasados, próximos 30 dias, sem prazo) e gráficos: funil, valor por etapa/estado/projeto, validação, responsáveis, marcos e cobranças por situação, retornos por colaborador, módulos. Filtrável por projeto. |
+| Alertas | Worker cria alertas para marcos, cobranças, próximas ações e retornos que vencem em até 3 dias ou estão atrasados, e um lembrete **semanal** para cada item em aberto **sem prazo informado**. |
+| Alertas por e-mail | Com SMTP configurado, cada pessoa recebe **um e-mail-resumo** com os alertas novos dela (sem responsável, vai para os admins). Cada um pode desligar em **Minha conta**. |
+| Comunicação | **Biblioteca de respostas** (modelos para colaboradores e para clientes, com campos como `{{contato}}`, `{{orgao}}`, `{{proxima_acao}}`), envio de e-mail na hora, agendado ou rascunho, e histórico por oportunidade. |
+| Cobrança de retorno | Pede um retorno a um colaborador com prazo; a pessoa recebe e-mail, responde no CRM e, se atrasar, é lembrada **uma vez por dia** até responder. |
+| Aparência | Logo ECOIA, tema claro e **escuro** (botão no topo; lembra a escolha e segue o sistema na primeira vez). |
 | WhatsApp | Preparado e **desligado**. Só envia se o administrador configurar a conta oficial e se o colaborador registrar telefone e consentimento no perfil. |
 | Auditoria | Toda criação, alteração e exclusão fica registrada com antes/depois. Exclusões são lógicas. |
 | Isolamento | Cada consulta é filtrada pelo espaço de trabalho do usuário logado; o navegador nunca escolhe o `tenant_id`. |
@@ -210,6 +214,27 @@ Fica desligado até tudo abaixo estar pronto:
    **Minha conta**. Só recebe o responsável pelo marco/oportunidade que deu consentimento.
 5. Cada tentativa (enviada ou com falha) fica na tabela `notification_attempts`.
 
+### Ligar o e-mail (alertas, comunicações e retornos)
+
+Sem SMTP o CRM funciona normalmente, mas nada sai por e-mail (dá para montar rascunhos e
+agendar). Para ligar, defina estas variáveis (no Render: Environment Group `crm-ecoia-email`;
+na VPS: `deploy/vps/.env` e depois `docker compose up -d`):
+
+| Variável | Exemplo | Observação |
+|---|---|---|
+| `SMTP_HOST` | `smtp.gmail.com` | servidor do seu provedor |
+| `SMTP_PORT` | `587` | 587 com STARTTLS (padrão) ou 465 com SSL |
+| `SMTP_SECURITY` | `starttls` | `starttls`, `ssl` ou `none` |
+| `SMTP_USER` | `crm@suaempresa.com.br` | usuário da caixa que envia |
+| `SMTP_PASSWORD` | (segredo) | no Gmail/Workspace use **senha de app**, não a senha normal |
+| `SMTP_FROM` | `CRM ECOIA <crm@suaempresa.com.br>` | remetente; o provedor costuma exigir que seja a mesma caixa |
+| `APP_URL` | `https://crm.ecoia360.online` | aparece no rodapé dos e-mails |
+
+Provedores comuns: Google Workspace/Gmail (`smtp.gmail.com`, 587, senha de app), Microsoft
+365 (`smtp.office365.com`, 587), Hostinger (`smtp.hostinger.com`, 465 com `ssl`), Brevo
+(`smtp-relay.brevo.com`, 587, plano gratuito com 300 e-mails/dia). Para e-mails a clientes,
+configure SPF/DKIM do domínio no provedor para não cair no spam.
+
 ### Alternativas equivalentes ao Render
 
 | Serviço | Como fica | Custo aproximado |
@@ -322,6 +347,9 @@ produção: o `-v` apaga o banco.
 - O limite de tentativas de login fica na memória do processo; com mais de uma instância web,
   cada uma conta separadamente.
 - Alertas são compartilhados pela equipe (marcar como lido vale para todos).
+- O envio de e-mail foi testado com um servidor SMTP local de teste; confira com o seu
+  provedor real mandando um e-mail para você mesmo em **Comunicação**.
+- Respostas de clientes chegam na caixa de quem enviou (Reply-To); o CRM não lê e-mails recebidos.
 - O envio por WhatsApp foi testado apenas com respostas simuladas da API da Meta, nunca contra
   a API real.
 - Não há política automática de retenção/expurgo de dados nem exportação de auditoria.

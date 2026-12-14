@@ -45,7 +45,7 @@ set_env() { # set_env CHAVE valor  (cria ou substitui no .env)
     printf '%s=%s\n' "$k" "$v" >> "$ENV_FILE"
   fi
 }
-get_env() { grep -E "^$1=" "$ENV_FILE" 2>/dev/null | head -1 | cut -d= -f2- || true; }
+get_env() { grep -E "^$1=" "$ENV_FILE" 2>/dev/null | head -1 | cut -d= -f2- | sed -E 's/[[:space:]]+#.*$//; s/[[:space:]]+$//' || true; }
 compose() { (cd "$HERE" && docker compose "$@"); }
 
 exec > >(tee -a "$LOG") 2>&1
@@ -57,12 +57,24 @@ echo "===== $(date -Is) instalação do CRM ECOIA ====="
 c_info "1/8 Diagnóstico (somente leitura)"
 command -v openssl >/dev/null || die "openssl não encontrado (apt install openssl)."
 if ! command -v docker >/dev/null || ! docker compose version >/dev/null 2>&1; then
-  c_warn "Docker ou o plugin 'docker compose' não está instalado."
+  c_warn "Docker ou o plugin 'docker compose' não está instalado para o root."
+  OTHER_RT="$(pgrep -a 'dockerd|containerd|podman' 2>/dev/null || true; ls /run/user/*/docker.sock 2>/dev/null || true)"
+  if [[ -n "$OTHER_RT" ]]; then
+    c_warn "Encontrei outro motor de containers rodando (provavelmente de outro usuário):"
+    echo "$OTHER_RT" | sed 's/^/     /'
+    c_warn "Instalar o Docker do sistema não para esses containers, mas confirme com quem os mantém."
+  fi
   if confirm "Instalar o Docker agora (script oficial get.docker.com)? Não afeta outros serviços."; then
     curl -fsSL https://get.docker.com | sh
   else
     die "Instale o Docker e rode o script de novo."
   fi
+fi
+if ! docker info >/dev/null 2>&1; then
+  c_info "Iniciando o serviço do Docker"
+  systemctl enable --now docker 2>/dev/null || service docker start 2>/dev/null || true
+  sleep 3
+  docker info >/dev/null 2>&1 || die "O Docker está instalado mas não responde (systemctl status docker)."
 fi
 c_ok "Docker $(docker --version | awk '{print $3}' | tr -d ,) e $(docker compose version --short 2>/dev/null || echo compose)"
 
@@ -104,8 +116,14 @@ set_env CRM_DOMAIN "$CRM_DOMAIN"
 set_env CRM_PORT "$CRM_PORT"
 set_env CRM_BIND "127.0.0.1"
 set_env COOKIE_SECURE "true"
-[[ -n "$(get_env POSTGRES_PASSWORD)" ]] || set_env POSTGRES_PASSWORD "$(rand 40)"
-[[ -n "$(get_env JWT_SECRET)" ]] || set_env JWT_SECRET "$(rand 64)"
+valid_secret() { [[ "$1" =~ ^[A-Za-z0-9_-]{32,}$ ]]; }
+if ! valid_secret "$(get_env POSTGRES_PASSWORD)"; then
+  if docker volume inspect crm-ecoia_pgdata >/dev/null 2>&1; then
+    die "POSTGRES_PASSWORD inválida no .env, mas o banco já existe. Restaure a senha original no .env."
+  fi
+  set_env POSTGRES_PASSWORD "$(rand 40)"
+fi
+valid_secret "$(get_env JWT_SECRET)" || set_env JWT_SECRET "$(rand 64)"
 
 NEED_ADMIN=1
 if docker ps -a --format '{{.Names}}' | grep -q '^crm-ecoia-db-1$'; then
@@ -213,14 +231,19 @@ EOF
       die "Corrija o erro do Nginx acima (que pode já existir antes do CRM) e rode o script de novo."
     fi
     if [[ $DNS_OK == 1 ]]; then
-      if ! command -v certbot >/dev/null; then
-        c_info "Instalando certbot"
-        (apt-get update -qq && apt-get install -y -qq certbot python3-certbot-nginx) || c_warn "Não consegui instalar o certbot."
+      CERTBOT=""
+      for cb in /snap/bin/certbot certbot; do
+        if command -v "$cb" >/dev/null && "$cb" --version >/dev/null 2>&1; then CERTBOT="$cb"; break; fi
+      done
+      if [[ -z "$CERTBOT" ]]; then
+        c_info "certbot ausente ou quebrado; instalando a versão oficial via snap (não remove o antigo)"
+        if command -v snap >/dev/null && snap install --classic certbot; then CERTBOT=/snap/bin/certbot
+        else c_warn "Não consegui instalar o certbot."; fi
       fi
-      if command -v certbot >/dev/null; then
-        certbot --nginx -d "$CRM_DOMAIN" --non-interactive --agree-tos -m "$ADMIN_EMAIL" --redirect --keep-until-expiring \
+      if [[ -n "$CERTBOT" ]]; then
+        "$CERTBOT" --nginx -d "$CRM_DOMAIN" --non-interactive --agree-tos -m "$ADMIN_EMAIL" --redirect --keep-until-expiring \
           && c_ok "HTTPS ativo em https://$CRM_DOMAIN" \
-          || c_warn "Certbot falhou. Confira o DNS e rode: sudo certbot --nginx -d $CRM_DOMAIN"
+          || c_warn "Certbot falhou. Confira o DNS e rode: sudo $CERTBOT --nginx -d $CRM_DOMAIN"
       fi
     else
       c_warn "HTTPS pendente: quando o DNS apontar, rode: sudo bash deploy/vps/install.sh (ou sudo certbot --nginx -d $CRM_DOMAIN)"

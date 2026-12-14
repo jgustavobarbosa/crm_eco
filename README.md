@@ -22,7 +22,10 @@ da ECOIA podem ser criados pela própria tela, cada um com o seu catálogo.
 | Comunicação | **Biblioteca de respostas** (modelos para colaboradores e para clientes, com campos como `{{contato}}`, `{{orgao}}`, `{{proxima_acao}}`), envio de e-mail na hora, agendado ou rascunho, e histórico por oportunidade. |
 | Cobrança de retorno | Pede um retorno a um colaborador com prazo; a pessoa recebe e-mail, responde no CRM e, se atrasar, é lembrada **uma vez por dia** até responder. |
 | Mapa do Brasil | Oportunidades por estado e município, por projeto ou na visão geral ECOIA (todos os projetos), colorido por situação de prazo (SLA), quantidade ou valor. Mapa: [@svg-maps/brazil](https://github.com/VictorCazanave/svg-maps) / mapsvg.com, licença CC BY 4.0. |
-| Aparência | Marca Eco.IA360 em degradê, gráficos multicoloridos, tema claro e **escuro** (botão no topo; lembra a escolha e segue o sistema na primeira vez). |
+| Ficha da oportunidade | Descrição do trabalho, como foi prospectada, contato, próxima ação, entregas, cobranças, prestação de contas, documentos, retornos e e-mails, tudo numa tela. |
+| Execução e prestação de contas | Contratos na etapa “Contratada”: andamento, entregas, próxima entrega e lançamentos de despesa/receita com comprovante e situação (lançado, enviado, aprovado, glosado). |
+| Documentos (Google Drive) | Pasta de referência do Drive por projeto e por oportunidade e lista de documentos com link. Os arquivos ficam no Drive; o CRM guarda só o link (https). |
+| Aparência | Logotipo Eco.IA360 (azul e branco, como no site), gráficos coloridos, tema claro e **escuro** (botão no topo; lembra a escolha e segue o sistema na primeira vez). |
 | WhatsApp | Preparado e **desligado**. Só envia se o administrador configurar a conta oficial e se o colaborador registrar telefone e consentimento no perfil. |
 | Auditoria | Toda criação, alteração e exclusão fica registrada com antes/depois. Exclusões são lógicas. |
 | Isolamento | Cada consulta é filtrada pelo espaço de trabalho do usuário logado; o navegador nunca escolhe o `tenant_id`. |
@@ -350,6 +353,7 @@ produção: o `-v` apaga o banco.
 - Alertas são compartilhados pela equipe (marcar como lido vale para todos).
 - O envio de e-mail foi testado com um servidor SMTP local de teste; confira com o seu
   provedor real mandando um e-mail para você mesmo em **Comunicação**.
+- Documentos: o CRM não envia arquivos ao Drive; a pessoa sobe no Drive e cola o link. A permissão de acesso continua sendo controlada no próprio Drive.
 - Respostas de clientes chegam na caixa de quem enviou (Reply-To); o CRM não lê e-mails recebidos.
 - O envio por WhatsApp foi testado apenas com respostas simuladas da API da Meta, nunca contra
   a API real.

@@ -268,7 +268,7 @@ views.dashboard = async () => {
     <div class="grid charts">
       <div class="card"><h3>Funil: oportunidades por etapa</h3>${bars(d.by_stage, v => v)}</div>
       <div class="card"><h3>Valor informado por etapa</h3>${bars(d.value_by_stage, moneyText, "", 2)}</div>
-      <div class="card"><h3>Valor informado por estado</h3>${bars(d.value_by_state, moneyText, "", 4)}</div>
+      <div class="card"><h3>Valor informado por estado</h3>${bars(d.value_by_state, moneyText, "c2")}</div>
       <div class="card"><h3>Valor informado por projeto</h3>${bars(d.value_by_project, moneyText, "", 1)}</div>
       <div class="card"><h3>Situação de validação</h3>${donut(d.by_validation, "Validação")}</div>
       <div class="card"><h3>Oportunidades por responsável</h3>${donut(d.by_owner, "Responsáveis")}</div>
@@ -299,6 +299,20 @@ function mapLegend(mode) {
   if (mode === "sla") return `<div class="map-legend"><span><i class="lg-atrasado"></i>Atrasado</span><span><i class="lg-prox"></i>Vence em 30 dias</span><span><i class="lg-sem"></i>Sem prazo informado</span><span><i class="lg-ok"></i>Em dia</span><span><i class="lg-empty"></i>Sem oportunidade</span></div>`;
   return `<div class="map-legend"><span>menos</span>${[1, 2, 3, 4, 5].map(q => `<i class="lg-q${q}"></i>`).join("")}<span>mais ${mode === "value" ? "valor informado" : "oportunidades"}</span><span><i class="lg-empty"></i>Sem oportunidade</span></div>`;
 }
+const TIP_SLA = { "atrasado": "s-atrasado", "próximos 30 dias": "s-prox", "sem prazo": "s-sem", "em dia": "s-ok" };
+const UF_NAMES = { AC: "Acre", AL: "Alagoas", AP: "Amapá", AM: "Amazonas", BA: "Bahia", CE: "Ceará", DF: "Distrito Federal", ES: "Espírito Santo", GO: "Goiás", MA: "Maranhão", MT: "Mato Grosso", MS: "Mato Grosso do Sul", MG: "Minas Gerais", PA: "Pará", PB: "Paraíba", PR: "Paraná", PE: "Pernambuco", PI: "Piauí", RJ: "Rio de Janeiro", RN: "Rio Grande do Norte", RS: "Rio Grande do Sul", RO: "Rondônia", RR: "Roraima", SC: "Santa Catarina", SP: "São Paulo", SE: "Sergipe", TO: "Tocantins" };
+function mapTip(data, uf) {
+  const st = data.states[uf];
+  if (!st) return `<b>${esc(UF_NAMES[uf] || uf)}</b><div class="tip-k">Sem oportunidade registrada</div>`;
+  const row = (k, v) => `<div class="tip-row"><span class="tip-k">${k}</span><span>${v}</span></div>`;
+  const stages = Object.entries(st.stages || {}).map(([k, v]) => `${esc(k)} (${v})`).join(", ");
+  const top = st.opportunities.slice(0, 3).map(o => `<div>• ${esc(o.name)}${o.city ? ` <span class="tip-k">${esc(o.city)}</span>` : ""}</div>`).join("");
+  return `<b>${esc(st.name)}</b> <span class="tip-sla ${TIP_SLA[st.sla]}">${esc(st.sla)}</span>
+    ${row("Oportunidades", st.count)}${row("Valor informado", moneyText(st.value) + (st.without_amount ? ` <span class="tip-k">(+${st.without_amount} sem valor)</span>` : ""))}
+    ${row("Negociação", stages)}${row("Projetos", Object.keys(st.projects).map(esc).join(", "))}
+    ${Object.keys(st.cities).length ? row("Municípios", Object.keys(st.cities).map(esc).join(", ")) : ""}
+    <div>${top}</div>${st.count > 3 ? `<div class="tip-k">e mais ${st.count - 3}…</div>` : ""}<div class="tip-k">Clique para ver detalhes</div>`;
+}
 function drawMap(host, data, mode, selected, compact = false) {
   const M = window.BRAZIL_MAP;
   if (!M) { host.innerHTML = '<p class="muted">Mapa indisponível.</p>'; return; }
@@ -312,8 +326,22 @@ function drawMap(host, data, mode, selected, compact = false) {
     return v > 0 ? "q" + Math.max(1, Math.ceil((v / max) * 5)) : "q1";
   };
   host.innerHTML = `<svg class="brmap" viewBox="${M.viewBox}" role="img" aria-label="Mapa do Brasil com oportunidades por estado">
-    ${Object.entries(M.states).map(([uf, d]) => `<path d="${d}" data-uf="${uf}" class="${cls(uf)} ${uf === selected ? "sel" : ""}"><title>${esc(uf)}${data.states[uf] ? ` · ${data.states[uf].count} oportunidade(s) · ${data.states[uf].sla}` : " · sem oportunidade"}</title></path>`).join("")}
-  </svg>${mapLegend(mode)}`;
+    ${Object.entries(M.states).map(([uf, d]) => `<path d="${d}" data-uf="${uf}" class="${cls(uf)} ${uf === selected ? "sel" : ""}" aria-label="${esc(uf)}"></path>`).join("")}
+  </svg><div class="map-tip hidden" role="tooltip"></div>${mapLegend(mode)}`;
+  host.classList.add("map-host");
+  const tip = $(".map-tip", host);
+  host.addEventListener("mousemove", e => {
+    const p = e.target.closest && e.target.closest("path[data-uf]");
+    if (!p) { tip.classList.add("hidden"); return; }
+    tip.innerHTML = mapTip(data, p.dataset.uf);
+    tip.classList.remove("hidden");
+    const r = host.getBoundingClientRect();
+    let x = e.clientX - r.left + 14, y = e.clientY - r.top + 14;
+    if (x + tip.offsetWidth > r.width) x = e.clientX - r.left - tip.offsetWidth - 14;
+    if (y + tip.offsetHeight > r.height) y = Math.max(0, e.clientY - r.top - tip.offsetHeight - 14);
+    tip.style.left = x + "px"; tip.style.top = y + "px";
+  });
+  host.addEventListener("mouseleave", () => tip.classList.add("hidden"));
   const svg = $("svg", host);
   const tiny = new Set(["DF", "SE", "AL", "PB", "RN", "PE", "ES", "RJ"]);
   $$("path", svg).forEach(p => {
@@ -376,7 +404,8 @@ function statePanel(data, uf) {
     <h3>Municípios</h3><div class="chips-row">${Object.entries(st.cities).map(([c, n]) => `<span class="pill brand">${esc(c)}: ${n}</span>`).join("")}</div>
     <h3>Oportunidades</h3><div class="opp-list">${st.opportunities.map(o => `<div class="opp-item" data-action="open-opp" data-id="${o.id}">
       <div class="row between"><b>${esc(o.name)}</b><span class="pill ${SLA_PILL[o.sla]}">${esc(o.sla)}</span></div>
-      <span class="help">${esc(o.city || "município não informado")} · ${esc(o.project || "")} · ${esc(o.stage)} · ${o.amount ? moneyText(o.amount) : "valor não informado"} · ${esc(o.owner || "sem responsável")}</span></div>`).join("")}</div></div>`;
+      <span class="help">${esc(o.city || "município não informado")} · ${esc(o.project || "")} · ${esc(o.stage)} · ${o.amount ? moneyText(o.amount) : "valor não informado"} · ${esc(o.owner || "sem responsável")}</span>
+      ${o.summary ? `<p>${esc(o.summary)}</p>` : '<p class="muted">Sem descrição do trabalho. Abra a ficha para descrever.</p>'}</div>`).join("")}</div></div>`;
 }
 views.map = async () => {
   const data = await api(`/api/map?${pq()}`);
@@ -426,6 +455,10 @@ async function oppFields(projectId) {
     { name: "contact_name", label: "Contato (nome)" },
     { name: "contact_email", label: "Contato (e-mail)", type: "email" },
     { name: "contact_phone", label: "Contato (telefone)" },
+    { name: "description", label: "Descrição do trabalho", type: "textarea", full: true, help: "O que será feito para o cliente. Sem dados clínicos." },
+    { name: "prospecting", label: "Como foi prospectada", type: "textarea", full: true, help: "Origem, contatos feitos, eventos, indicação. Marque “a validar” o que não estiver confirmado." },
+    { name: "drive_url", label: "Pasta no Google Drive (link)", type: "url", full: true, placeholder: "https://drive.google.com/drive/folders/...", help: "Pasta de referência desta oportunidade. Os arquivos ficam no Drive; o CRM guarda o link." },
+    { name: "progress", label: "Andamento da execução (%)", type: "number", min: 0, max: 100, help: "Usado depois de contratada." },
     { name: "next_action", label: "Próxima ação", full: true },
     { name: "next_action_at", label: "Data da próxima ação", type: "date" },
     { name: "source", label: "Fonte do dado" },
@@ -440,7 +473,7 @@ async function editOpportunity(o, preset = {}) {
     if (o) await api(`/api/opportunities/${o.id}`, { method: "PATCH", body: v });
     else await api("/api/opportunities", { method: "POST", body: v });
     toast("Oportunidade salva.");
-    render();
+    refreshAfterChange();
   });
 }
 views.opportunities = async () => {
@@ -485,12 +518,143 @@ views.opportunities = async () => {
   S._oppRows = rows;
 };
 
+/* ---------------- Ficha da oportunidade ---------------- */
+S.sheetTab = "resumo";
+function docList(docs) {
+  if (!docs.length) return '<p class="muted">Nenhum documento vinculado.</p>';
+  return docs.map(d => `<div class="doc-row"><div><a href="${esc(d.url)}" target="_blank" rel="noopener noreferrer">${esc(d.title)}</a>
+    <div class="help"><span class="pill">${esc(d.category)}</span>${d.scope === "projeto" ? ' <span class="pill brand">do projeto</span>' : ""} ${fmtDate(d.created_at)}</div></div>
+    ${canEdit() ? `<button class="btn small ghost" data-action="del-doc" data-id="${d.id}">Remover</button>` : ""}</div>`).join("");
+}
+function docDialog({ project_id, opportunity_id }) {
+  const fields = [
+    { name: "title", label: "Título", required: true, full: true, placeholder: "ex.: Proposta técnica v2" },
+    { name: "url", label: "Link (Google Drive, OneDrive, SharePoint…)", type: "url", required: true, full: true, placeholder: "https://drive.google.com/file/d/...", help: "Envie o arquivo para o Drive, copie o link de compartilhamento e cole aqui. Confira se a equipe tem acesso no Drive." },
+    { name: "category", label: "Categoria", type: "select", options: S.meta.document_categories },
+  ];
+  openDialog("Adicionar documento", fields, { category: "outro" }, async v => {
+    await api("/api/documents", { method: "POST", body: { ...v, project_id: project_id ? Number(project_id) : null, opportunity_id: opportunity_id ? Number(opportunity_id) : null } });
+    toast("Documento vinculado."); refreshAfterChange();
+  });
+}
+function accountDialog(oppId, entry) {
+  const fields = [
+    { name: "kind", label: "Tipo", type: "select", options: S.meta.account_kinds },
+    { name: "entry_date", label: "Data", type: "date", required: true },
+    { name: "amount", label: "Valor (R$)", type: "number", step: "0.01", min: 0, required: true },
+    { name: "category", label: "Categoria", placeholder: "ex.: viagem, licença, serviço" },
+    { name: "description", label: "Descrição", required: true, full: true },
+    { name: "document_url", label: "Comprovante (link do Drive)", type: "url", full: true, placeholder: "https://drive.google.com/file/d/..." },
+    { name: "status", label: "Situação", type: "select", options: S.meta.account_statuses },
+    { name: "notes", label: "Observações", type: "textarea", full: true },
+  ];
+  openDialog(entry ? "Editar lançamento" : "Novo lançamento de prestação de contas", fields, entry || { kind: "despesa", status: "lançado", entry_date: new Date().toISOString() }, async v => {
+    if (v.amount !== null) v.amount = String(v.amount);
+    if (entry) await api(`/api/accounts/${entry.id}`, { method: "PATCH", body: v });
+    else await api("/api/accounts", { method: "POST", body: { ...v, opportunity_id: Number(oppId) } });
+    toast("Lançamento salvo."); refreshAfterChange();
+  });
+}
+function refreshAfterChange() {
+  if ($("#sheet").open && S._sheetId) openSheet(S._sheetId, true);
+  else render();
+}
+async function openSheet(id, keepTab = false) {
+  S._sheetId = id;
+  if (!keepTab) S.sheetTab = "resumo";
+  S._sheet = await api(`/api/opportunities/${id}/sheet`);
+  renderSheet();
+  if (!$("#sheet").open) $("#sheet").showModal();
+}
+function renderSheet() {
+  const d = S._sheet, o = d.opportunity, ex = d.execution, t = d.account_totals;
+  const tab = (k, l, n) => `<button data-action="sheet-tab" data-tab="${k}" aria-pressed="${S.sheetTab === k}">${l}${n ? ` (${n})` : ""}</button>`;
+  const fact = (k, v) => `<div class="fact"><span>${k}</span><b>${v}</b></div>`;
+  const prog = ex.progress ?? ex.milestone_progress;
+  const body = {
+    resumo: () => `
+      <div class="facts-grid">
+        ${fact("Projeto", esc(o.project_name || ""))}${fact("Local", `${esc(o.state)}${o.city ? " · " + esc(o.city) : ""}`)}
+        ${fact("Etapa", esc(o.stage))}${fact("Validação", esc(o.validation_status))}
+        ${fact("Valor informado", money(o.amount))}${fact("Duração", o.duration_months ? o.duration_months + " meses" : '<span class="muted">—</span>')}
+        ${fact("Responsável", esc(o.owner_name || "não informado"))}${fact("Situação de prazo", `<span class="pill ${SLA_PILL[o.sla]}">${esc(o.sla)}</span>`)}
+      </div>
+      <h3>Descrição do trabalho</h3><div class="text-block">${o.description ? esc(o.description) : '<span class="muted">Não descrito ainda.</span>'}</div>
+      <h3>Como foi prospectada</h3><div class="text-block">${o.prospecting ? esc(o.prospecting) : '<span class="muted">Não registrado.</span>'}</div>
+      <div class="facts-grid">
+        ${fact("Próxima ação", `${esc(o.next_action || "—")}<div class="help">${o.next_action_at ? fmtDate(o.next_action_at) : "sem data"}</div>`)}
+        ${fact("Contato", `${esc(o.contact_name || "—")}<div class="help">${esc(o.contact_email || "")} ${esc(o.contact_phone || "")}</div>`)}
+        ${fact("Vias de contratação", (o.contract_paths || []).map(esc).join("; ") || "—")}
+        ${fact("Módulos candidatos", (o.modules || []).map(m => `<span class="pill">${esc(m)}</span>`).join("") || "—")}
+      </div>
+      ${o.notes ? `<h3>Notas</h3><div class="text-block">${esc(o.notes)}</div>` : ""}`,
+    execucao: () => `
+      <div class="facts-grid">
+        ${fact("Andamento informado", o.progress != null ? o.progress + "%" : '<span class="muted">—</span>')}
+        ${fact("Entregas concluídas", `${ex.milestones_done} de ${ex.milestones_total}`)}
+        ${fact("Receitas", money(t.receitas))}${fact("Despesas", money(t.despesas))}
+      </div>
+      ${prog != null ? `<div class="progress" aria-label="Andamento"><div data-w="${prog}"></div></div>` : ""}
+      <div class="row between"><h3>Entregas e marcos</h3>${canEdit() ? `<button class="btn small" data-action="sheet-milestone" data-opp="${o.id}">Nova entrega</button>` : ""}</div>
+      <table><thead><tr><th>Entrega</th><th>Prazo</th><th>Situação</th><th>Responsável</th></tr></thead><tbody>
+      ${d.milestones.map(m => `<tr><td><b>${esc(m.title)}</b></td><td><span class="pill ${dueClass(m.due_at, ["concluido", "cancelado"].includes(m.status))}">${fmtDate(m.due_at)}</span></td><td>${esc(m.status)}</td><td>${esc(m.owner_name || "—")}</td></tr>`).join("") || '<tr><td colspan="4" class="muted">Nenhuma entrega.</td></tr>'}</tbody></table>
+      <h3>Cobranças</h3><table><thead><tr><th>Descrição</th><th>Valor</th><th>Vencimento</th><th>Situação</th></tr></thead><tbody>
+      ${d.charges.map(c => `<tr><td>${esc(c.description)}</td><td>${money(c.amount)}</td><td>${fmtDate(c.due_at)}</td><td>${esc(c.status)}</td></tr>`).join("") || '<tr><td colspan="4" class="muted">Nenhuma cobrança.</td></tr>'}</tbody></table>`,
+    contas: () => `
+      <div class="facts-grid">${fact("Receitas", money(t.receitas))}${fact("Despesas", money(t.despesas))}${fact("Saldo", money(t.saldo))}${fact("Glosado", money(t.glosado))}${fact("Aguardando aprovação", t.pendentes_aprovacao)}</div>
+      <div class="row between"><h3>Lançamentos</h3>${canEdit() ? `<button class="btn small" data-action="new-account" data-opp="${o.id}">Novo lançamento</button>` : ""}</div>
+      <div class="table-wrap"><table><thead><tr><th>Data</th><th>Tipo</th><th>Descrição</th><th>Valor</th><th>Situação</th><th>Comprovante</th><th></th></tr></thead><tbody>
+      ${d.accounts.map(a => `<tr><td>${fmtDate(a.entry_date)}</td><td>${esc(a.kind)}</td><td>${esc(a.description)}${a.category ? `<div class="help">${esc(a.category)}</div>` : ""}</td><td>${money(a.amount)}</td>
+        <td><span class="pill ${{ aprovado: "ok", glosado: "danger", enviado: "warn" }[a.status] || ""}">${esc(a.status)}</span></td>
+        <td>${a.document_url ? `<a href="${esc(a.document_url)}" target="_blank" rel="noopener noreferrer">abrir</a>` : '<span class="muted">—</span>'}</td>
+        <td>${canEdit() ? `<div class="row"><button class="btn small ghost" data-action="edit-account" data-id="${a.id}">Editar</button><button class="btn small danger" data-action="del-account" data-id="${a.id}">Excluir</button></div>` : ""}</td></tr>`).join("") || '<tr><td colspan="7" class="muted">Nenhum lançamento.</td></tr>'}</tbody></table></div>`,
+    documentos: () => `
+      <div class="row between"><h3>Documentos</h3><div class="row">
+        ${o.drive_url ? `<a class="btn small" href="${esc(o.drive_url)}" target="_blank" rel="noopener noreferrer">Pasta da oportunidade no Drive</a>` : ""}
+        ${o.project_drive_url ? `<a class="btn small ghost" href="${esc(o.project_drive_url)}" target="_blank" rel="noopener noreferrer">Pasta do projeto</a>` : ""}
+        ${canEdit() ? `<button class="btn small ghost" data-action="new-doc" data-opp="${o.id}">Adicionar documento</button>` : ""}</div></div>
+      ${o.drive_url ? "" : '<p class="help">Defina a pasta do Drive desta oportunidade em Editar.</p>'}
+      ${docList(d.documents)}`,
+    retornos: () => `<div class="row between"><h3>Cobranças de retorno</h3>${canEdit() ? `<button class="btn small" data-action="new-followup" data-opp="${o.id}">Cobrar retorno</button>` : ""}</div>
+      ${d.followups.map(f => `<div class="doc-row"><div><b>${esc(f.assignee_name || "")}</b> · prazo ${fmtDate(f.due_at)} <span class="pill ${f.status === "respondido" ? "ok" : "warn"}">${esc(f.status)}</span><div class="help">${esc(f.request)}</div>${f.response ? `<div>${esc(f.response)}</div>` : ""}</div></div>`).join("") || '<p class="muted">Nenhuma.</p>'}`,
+    comunicacao: () => `<div class="row between"><h3>E-mails</h3>${canEdit() ? `<button class="btn small" data-action="compose" data-opp="${o.id}">Escrever e-mail</button>` : ""}</div>
+      ${d.communications.map(c => `<div class="doc-row"><div><b>${esc(c.subject)}</b> <span class="pill">${esc(c.status)}</span><div class="help">${fmtDateTime(c.sent_at || c.created_at)} · ${esc((c.recipients || []).join(", "))}</div></div></div>`).join("") || '<p class="muted">Nenhum e-mail.</p>'}`,
+  };
+  $("#sheetBody").innerHTML = `
+    <div class="sheet-head"><div><h2 id="sheetTitle">${esc(o.name)}</h2>
+      <span class="muted">${esc(o.state)}${o.city ? " · " + esc(o.city) : ""} · ${esc(o.project_name || "")}</span></div>
+      <div class="row">${o.drive_url ? `<a class="btn small ghost" href="${esc(o.drive_url)}" target="_blank" rel="noopener noreferrer">Drive</a>` : ""}
+        ${canEdit() ? `<button class="btn small" data-action="edit-opp" data-id="${o.id}">Editar</button>` : ""}
+        <button class="btn small ghost" data-action="close-sheet">Fechar</button></div></div>
+    <nav class="sheet-tabs">${tab("resumo", "Resumo")}${tab("execucao", "Execução", d.milestones.length)}${tab("contas", "Prestação de contas", d.accounts.length)}${tab("documentos", "Documentos", d.documents.length)}${tab("retornos", "Retornos", d.followups.length)}${tab("comunicacao", "Comunicação", d.communications.length)}</nav>
+    ${body[S.sheetTab]()}`;
+  applyWidths($("#sheetBody"));
+}
+
+/* ---------------- Execução (depois de contratada) ---------------- */
+views.execution = async () => {
+  const rows = await api(`/api/execution?${pq()}`);
+  $("#view").innerHTML = `<div class="card"><h2>Execução dos contratos</h2>
+    <p class="help">Oportunidades na etapa “Contratada”: entregas, andamento, prestação de contas e documentos. Clique para abrir a ficha.</p></div>
+    <div class="card table-wrap"><table><thead><tr><th>Contrato</th><th>Projeto</th><th>Andamento</th><th>Entregas</th><th>Próxima entrega</th><th>Prestação de contas</th><th>Situação</th></tr></thead><tbody>
+    ${rows.map(r => { const prog = r.progress ?? (r.milestones_total ? Math.round(r.milestones_done * 100 / r.milestones_total) : null); return `<tr class="clickable" data-action="open-opp" data-id="${r.id}">
+      <td><b>${esc(r.state)} · ${esc(r.name)}</b>${r.city ? `<div class="help">${esc(r.city)}</div>` : ""}</td><td>${esc(r.project || "")}</td>
+      <td>${prog != null ? `<div class="progress"><div data-w="${prog}"></div></div><span class="help">${prog}%</span>` : '<span class="muted">—</span>'}</td>
+      <td>${r.milestones_done}/${r.milestones_total}</td>
+      <td>${r.next_delivery ? `<span class="pill ${r.next_delivery.late ? "danger" : ""}">${fmtDate(r.next_delivery.due_at)}</span> ${esc(r.next_delivery.title)}` : '<span class="muted">—</span>'}</td>
+      <td>${moneyText(r.accounts.despesas)} desp. · ${moneyText(r.accounts.receitas)} rec.${r.accounts.pendentes_aprovacao ? `<div class="help">${r.accounts.pendentes_aprovacao} aguardando aprovação</div>` : ""}</td>
+      <td><span class="pill ${SLA_PILL[r.sla]}">${esc(r.sla)}</span></td></tr>`; }).join("") || '<tr><td colspan="7" class="muted">Nenhum contrato em execução. Quando uma oportunidade for para a etapa “Contratada”, ela aparece aqui.</td></tr>'}
+    </tbody></table></div>`;
+  applyWidths();
+};
+
 /* ---------------- Projetos e módulos ---------------- */
 const projectFields = [
   { name: "name", label: "Nome do projeto", required: true },
   { name: "reference_value", label: "Valor de referência (R$)", type: "number", step: "0.01", min: 0 },
   { name: "description", label: "Descrição", type: "textarea", full: true },
   { name: "reference_note", label: "Nota sobre a referência", type: "textarea", full: true },
+  { name: "drive_url", label: "Pasta do projeto no Google Drive (link)", type: "url", full: true, placeholder: "https://drive.google.com/drive/folders/..." },
 ];
 const moduleFields = [
   { name: "code", label: "Código", required: true, placeholder: "ex.: M9" },
@@ -503,13 +667,17 @@ views.projects = async () => {
   S.projects = await api("/api/projects");
   renderProjectFilter();
   const blocks = await Promise.all(S.projects.map(async p => {
-    const mods = await modulesFor(p.id);
+    const [mods, docs] = await Promise.all([modulesFor(p.id), api(`/api/documents?project_id=${p.id}`)]);
+    const pdocs = docs.filter(d => !d.opportunity_id);
     return `<div class="card">
       <div class="row between"><div><h2>${esc(p.name)} ${p.active ? "" : '<span class="pill">inativo</span>'}</h2>
         <p class="muted">${esc(p.description || "")}</p>
         ${p.reference_value ? `<p><b>Referência:</b> ${money(p.reference_value)} <span class="muted">${esc(p.reference_note || "")}</span></p>` : ""}</div>
-        ${isAdmin() ? `<div class="row"><button class="btn small ghost" data-action="edit-project" data-id="${p.id}">Editar projeto</button><button class="btn small" data-action="new-module" data-id="${p.id}">Novo módulo</button></div>` : ""}
+        <div class="row">${p.drive_url ? `<a class="btn small" href="${esc(p.drive_url)}" target="_blank" rel="noopener noreferrer">Abrir pasta no Drive</a>` : ""}
+        ${canEdit() ? `<button class="btn small ghost" data-action="new-doc" data-project="${p.id}">Adicionar documento</button>` : ""}
+        ${isAdmin() ? `<button class="btn small ghost" data-action="edit-project" data-id="${p.id}">Editar projeto</button><button class="btn small" data-action="new-module" data-id="${p.id}">Novo módulo</button>` : ""}</div>
       </div>
+      ${pdocs.length ? `<h3>Documentos do projeto</h3>${docList(pdocs)}` : `<p class="help">${p.drive_url ? "" : "Sem pasta do Drive definida. "}Nenhum documento do projeto ainda.</p>`}
       <div class="grid">${mods.map(m => `<article class="card module-card">
         <h3>${esc(m.code)} · ${esc(m.name)} ${m.active ? "" : '<span class="pill">inativo</span>'}</h3>
         <p>${esc(m.summary || "")}</p>
@@ -654,7 +822,7 @@ async function followupDialog(oppId) {
   openDialog("Cobrar retorno", fields, { opportunity_id: oppId || "", notify: true }, async v => {
     const r = await api("/api/followups", { method: "POST", body: v });
     toast(r.email_sent ? "Retorno cobrado e e-mail enviado." : "Retorno cobrado.");
-    S.view = "followups"; show("followups");
+    if ($("#sheet").open) refreshAfterChange(); else show("followups");
   }, "Cobrar");
 }
 
@@ -719,7 +887,7 @@ async function composeDialog({ oppId, tplId } = {}) {
     if (v.mode !== "agendar") v.send_at = null;
     const r = await api("/api/communications", { method: "POST", body: v });
     toast(r.status === "enviado" ? "E-mail enviado." : r.status === "falhou" ? `Falha no envio: ${r.error || ""}` : `Salvo como ${r.status}.`);
-    if (S.view === "comms") render();
+    if ($("#sheet").open || S.view === "comms") refreshAfterChange();
   }, "Confirmar");
   const form = $("#dialogForm");
   const fill = async () => {
@@ -874,7 +1042,25 @@ const actions = {
   },
 
   "new-opp"() { return editOpportunity(null); },
-  async "open-opp"(el) { const o = await api(`/api/opportunities/${el.dataset.id}`); return editOpportunity(o); },
+  async "open-opp"(el) { return openSheet(el.dataset.id); },
+  async "edit-opp"(el) { const o = await api(`/api/opportunities/${el.dataset.id}`); return editOpportunity(o); },
+  "sheet-tab"(el) { S.sheetTab = el.dataset.tab; renderSheet(); },
+  "close-sheet"() { $("#sheet").close(); },
+  "new-doc"(el) { return docDialog({ project_id: el.dataset.project, opportunity_id: el.dataset.opp }); },
+  async "del-doc"(el) {
+    if (!confirm("Remover este link? O arquivo no Drive não é apagado.")) return;
+    await api(`/api/documents/${el.dataset.id}`, { method: "DELETE" }); toast("Link removido."); refreshAfterChange();
+  },
+  "new-account"(el) { return accountDialog(el.dataset.opp); },
+  "edit-account"(el) { return accountDialog(null, S._sheet.accounts.find(a => String(a.id) === el.dataset.id)); },
+  async "del-account"(el) {
+    if (!confirm("Excluir este lançamento?")) return;
+    await api(`/api/accounts/${el.dataset.id}`, { method: "DELETE" }); refreshAfterChange();
+  },
+  async "sheet-milestone"(el) {
+    const fields = (await milestoneFields()).filter(f => f.name !== "opportunity_id");
+    openDialog("Nova entrega / marco", fields, null, async v => { await api("/api/milestones", { method: "POST", body: { ...v, opportunity_id: Number(el.dataset.opp) } }); toast("Marco criado."); refreshAfterChange(); });
+  },
   async "del-opp"(el) {
     if (!confirm("Excluir esta oportunidade? O histórico fica preservado na auditoria.")) return;
     await api(`/api/opportunities/${el.dataset.id}`, { method: "DELETE" }); toast("Oportunidade excluída."); render();

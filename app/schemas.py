@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, StringConstraints, field_validator
 
 from app.models import (
-    AUDIENCES, CHARGE_KINDS, CHARGE_STATUSES, MILESTONE_STATUSES, ROLES, STAGES, VALIDATION_STATUSES,
+    ACCOUNT_KINDS, ACCOUNT_STATUSES, AUDIENCES, CHARGE_KINDS, DOCUMENT_CATEGORIES, CHARGE_STATUSES, MILESTONE_STATUSES, ROLES, STAGES, VALIDATION_STATUSES,
 )
 
 Role = Literal[ROLES]  # type: ignore[valid-type]
@@ -16,6 +16,11 @@ MilestoneStatus = Literal[MILESTONE_STATUSES]  # type: ignore[valid-type]
 ChargeStatus = Literal[CHARGE_STATUSES]  # type: ignore[valid-type]
 ChargeKind = Literal[CHARGE_KINDS]  # type: ignore[valid-type]
 Audience = Literal[AUDIENCES]  # type: ignore[valid-type]
+DocCategory = Literal[DOCUMENT_CATEGORIES]  # type: ignore[valid-type]
+AccountKind = Literal[ACCOUNT_KINDS]  # type: ignore[valid-type]
+AccountStatus = Literal[ACCOUNT_STATUSES]  # type: ignore[valid-type]
+# Só links https (Google Drive, OneDrive, SharePoint etc.); bloqueia javascript: e afins.
+Link = Annotated[str, StringConstraints(strip_whitespace=True, max_length=1000, pattern=r"^https://[^\s<>\"']+$")]
 
 Money = Annotated[Decimal, Field(ge=0, max_digits=16, decimal_places=2)]
 ShortText = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)]
@@ -70,6 +75,9 @@ class ProjectCreate(Strict):
     description: str | None = Field(default=None, max_length=5000)
     reference_value: Money | None = None
     reference_note: str | None = Field(default=None, max_length=2000)
+    drive_url: Link | None = None
+
+    _blank = field_validator("drive_url", mode="before")(_blank_to_none)
 
 
 class ProjectUpdate(Strict):
@@ -77,7 +85,10 @@ class ProjectUpdate(Strict):
     description: str | None = Field(default=None, max_length=5000)
     reference_value: Money | None = None
     reference_note: str | None = Field(default=None, max_length=2000)
+    drive_url: Link | None = None
     active: bool | None = None
+
+    _blank = field_validator("drive_url", mode="before")(_blank_to_none)
 
 
 class ModuleCreate(Strict):
@@ -106,6 +117,10 @@ class _OpportunityFields(Strict):
     modules: list[Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=20)]] | None = Field(default=None, max_length=50)
     owner_id: int | None = None
     city: str | None = Field(default=None, max_length=120)
+    description: str | None = Field(default=None, max_length=20000)
+    prospecting: str | None = Field(default=None, max_length=20000)
+    drive_url: Link | None = None
+    progress: int | None = Field(default=None, ge=0, le=100)
     contact_name: str | None = Field(default=None, max_length=160)
     contact_email: EmailStr | None = None
     contact_phone: Phone | None = None
@@ -115,7 +130,7 @@ class _OpportunityFields(Strict):
     notes: str | None = Field(default=None, max_length=10000)
 
     _blank = field_validator(
-        "contact_email", "contact_phone", "next_action_at", "city", "amount", "duration_months",
+        "contact_email", "contact_phone", "next_action_at", "city", "drive_url", "progress", "amount", "duration_months",
         "probability", "owner_id", mode="before",
     )(_blank_to_none)
 
@@ -230,3 +245,40 @@ class FollowUpUpdate(Strict):
 
 class FollowUpResponse(Strict):
     response: str = Field(min_length=1, max_length=5000)
+
+
+class DocumentCreate(Strict):
+    project_id: int | None = None
+    opportunity_id: int | None = None
+    title: str = Field(min_length=2, max_length=200)
+    url: Link
+    category: DocCategory = "outro"
+
+    _blank = field_validator("project_id", "opportunity_id", mode="before")(_blank_to_none)
+
+
+class AccountCreate(Strict):
+    opportunity_id: int
+    kind: AccountKind = "despesa"
+    category: str | None = Field(default=None, max_length=80)
+    description: str = Field(min_length=2, max_length=300)
+    amount: Money
+    entry_date: datetime
+    document_url: Link | None = None
+    status: AccountStatus = "lançado"
+    notes: str | None = Field(default=None, max_length=5000)
+
+    _blank = field_validator("document_url", "category", mode="before")(_blank_to_none)
+
+
+class AccountUpdate(Strict):
+    kind: AccountKind | None = None
+    category: str | None = Field(default=None, max_length=80)
+    description: str | None = Field(default=None, min_length=2, max_length=300)
+    amount: Money | None = None
+    entry_date: datetime | None = None
+    document_url: Link | None = None
+    status: AccountStatus | None = None
+    notes: str | None = Field(default=None, max_length=5000)
+
+    _blank = field_validator("document_url", "category", mode="before")(_blank_to_none)

@@ -13,7 +13,7 @@ from app.db import get_db, utcnow
 from app.geo import UFS, uf_of
 from app.models import (
     CHARGE_KINDS, CHARGE_STATUSES, MILESTONE_STATUSES, ROLES, STAGES, VALIDATION_STATUSES,
-    AUDIENCES, COMMUNICATION_STATUSES, FOLLOWUP_STATUSES, Alert, AuditLog, Charge, FollowUp,
+    ACCOUNT_KINDS, ACCOUNT_STATUSES, AUDIENCES, COMMUNICATION_STATUSES, DOCUMENT_CATEGORIES, FOLLOWUP_STATUSES, Alert, AuditLog, Charge, FollowUp,
     Milestone, Opportunity, Project, User,
 )
 from app.security import csrf_check, current_user, require_admin
@@ -37,6 +37,9 @@ def meta(user: User = Depends(current_user)):
         "communication_statuses": COMMUNICATION_STATUSES,
         "followup_statuses": FOLLOWUP_STATUSES,
         "placeholders": PLACEHOLDERS,
+        "document_categories": DOCUMENT_CATEGORIES,
+        "account_kinds": ACCOUNT_KINDS,
+        "account_statuses": ACCOUNT_STATUSES,
     }
 
 
@@ -282,6 +285,7 @@ def brazil_map(project_id: int | None = None, user: User = Depends(current_user)
             "amount": str(r.amount) if r.amount is not None else None,
             "project": projects.get(r.project_id), "project_id": r.project_id,
             "owner": names.get(r.owner_id), "sla": sla[r.id],
+            "summary": (r.description or "")[:240] or None, "probability": r.probability,
         }
         uf = uf_of(r.state)
         if uf is None:
@@ -289,7 +293,7 @@ def brazil_map(project_id: int | None = None, user: User = Depends(current_user)
             continue
         st = states.setdefault(uf, {
             "uf": uf, "name": UFS[uf], "count": 0, "value": Decimal("0"), "without_amount": 0,
-            "sla": "em dia", "sla_counts": {k: 0 for k in SLA_ORDER}, "projects": {}, "cities": {},
+            "sla": "em dia", "sla_counts": {k: 0 for k in SLA_ORDER}, "projects": {}, "cities": {}, "stages": {},
             "opportunities": [],
         })
         st["count"] += 1
@@ -298,6 +302,7 @@ def brazil_map(project_id: int | None = None, user: User = Depends(current_user)
         else:
             st["value"] += r.amount
         st["sla_counts"][sla[r.id]] += 1
+        st["stages"][r.stage] = st["stages"].get(r.stage, 0) + 1
         if SLA_ORDER.index(sla[r.id]) < SLA_ORDER.index(st["sla"]):
             st["sla"] = sla[r.id]
         pname = projects.get(r.project_id, "?")

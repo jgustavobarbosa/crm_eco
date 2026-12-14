@@ -36,7 +36,7 @@ from app.seed import seed_hemodigital  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 PASSWORD = "SenhaForte123!"
 TABLES = [
-    "followups", "communications", "message_templates", "notification_attempts", "alerts", "audit_logs", "charges", "milestones", "opportunities",
+    "account_entries", "document_links", "followups", "communications", "message_templates", "notification_attempts", "alerts", "audit_logs", "charges", "milestones", "opportunities",
     "project_modules", "projects", "users", "tenants",
 ]
 

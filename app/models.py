@@ -26,6 +26,9 @@ CHARGE_STATUSES = ("rascunho", "prevista", "emitida", "pago", "cancelado")
 CHARGE_KINDS = ("assinatura SaaS", "implantação/ativação", "integração opcional", "outro")
 AUDIENCES = ("colaborador", "cliente")
 COMMUNICATION_STATUSES = ("rascunho", "agendado", "enviado", "falhou", "cancelado")
+DOCUMENT_CATEGORIES = ("proposta", "contrato", "ata", "termo de referência", "relatório", "prestação de contas", "comprovante", "outro")
+ACCOUNT_KINDS = ("despesa", "receita")
+ACCOUNT_STATUSES = ("lançado", "enviado", "aprovado", "glosado")
 FOLLOWUP_STATUSES = ("pendente", "respondido", "cancelado")
 
 
@@ -64,6 +67,7 @@ class Project(Base):
     description: Mapped[str | None] = mapped_column(Text)
     reference_value: Mapped[Decimal | None] = mapped_column(Numeric(16, 2))
     reference_note: Mapped[str | None] = mapped_column(Text)
+    drive_url: Mapped[str | None] = mapped_column(String(1000))
     active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     deleted_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, nullable=False)
@@ -108,6 +112,12 @@ class Opportunity(Base):
     next_action_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     source: Mapped[str | None] = mapped_column(String(200))
     notes: Mapped[str | None] = mapped_column(Text)
+    # Ficha: o que é o trabalho e como a oportunidade foi prospectada
+    description: Mapped[str | None] = mapped_column(Text)
+    prospecting: Mapped[str | None] = mapped_column(Text)
+    drive_url: Mapped[str | None] = mapped_column(String(1000))
+    # Execução (depois de contratada): andamento informado, de 0 a 100
+    progress: Mapped[int | None] = mapped_column(Integer)
     deleted_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
@@ -241,5 +251,44 @@ class FollowUp(Base):
     status: Mapped[str] = mapped_column(String(20), default="pendente", nullable=False)
     response: Mapped[str | None] = mapped_column(Text)
     responded_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    deleted_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, nullable=False)
+
+
+class DocumentLink(Base):
+    """Link para um documento ou pasta (ex.: Google Drive) de um projeto ou de uma oportunidade.
+
+    O arquivo fica no Drive; o CRM guarda só o link, o título e a categoria.
+    """
+
+    __tablename__ = "document_links"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    tenant_id: Mapped[int] = mapped_column(ForeignKey("tenants.id"), index=True, nullable=False)
+    project_id: Mapped[int | None] = mapped_column(ForeignKey("projects.id"), index=True)
+    opportunity_id: Mapped[int | None] = mapped_column(ForeignKey("opportunities.id"), index=True)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    url: Mapped[str] = mapped_column(String(1000), nullable=False)
+    category: Mapped[str] = mapped_column(String(40), default="outro", nullable=False)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    deleted_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, nullable=False)
+
+
+class AccountEntry(Base):
+    """Prestação de contas: lançamento de despesa ou receita de uma oportunidade contratada."""
+
+    __tablename__ = "account_entries"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    tenant_id: Mapped[int] = mapped_column(ForeignKey("tenants.id"), index=True, nullable=False)
+    opportunity_id: Mapped[int] = mapped_column(ForeignKey("opportunities.id"), index=True, nullable=False)
+    kind: Mapped[str] = mapped_column(String(20), default="despesa", nullable=False)
+    category: Mapped[str | None] = mapped_column(String(80))
+    description: Mapped[str] = mapped_column(String(300), nullable=False)
+    amount: Mapped[Decimal] = mapped_column(Numeric(16, 2), nullable=False)
+    entry_date: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False)
+    document_url: Mapped[str | None] = mapped_column(String(1000))
+    status: Mapped[str] = mapped_column(String(20), default="lançado", nullable=False)
+    notes: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     deleted_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, nullable=False)

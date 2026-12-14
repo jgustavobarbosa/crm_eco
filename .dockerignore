@@ -1,0 +1,9 @@
+.venv
+.git
+.env
+deploy/vps/.env
+deploy/vps/backups
+__pycache__
+*.pyc
+.pytest_cache
+*.db

@@ -1,0 +1,11 @@
+# Só para quando o proxy da VPS roda em DOCKER (Nginx Proxy Manager, Traefik, Caddy em container).
+# Liga o container "web" do CRM também à rede do proxy, para o proxy encaminhar para web:8000.
+# Uso: defina PROXY_NETWORK no .env (veja com: docker network ls) e suba com
+#   docker compose -f docker-compose.yml -f docker-compose.proxy-net.yml up -d --build
+services:
+  web:
+    networks: [interna, proxy]
+networks:
+  proxy:
+    external: true
+    name: ${PROXY_NETWORK:?defina PROXY_NETWORK no .env}

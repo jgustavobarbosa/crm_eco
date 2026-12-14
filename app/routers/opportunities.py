@@ -37,7 +37,7 @@ def _filtered(db: Session, user: User, project_id, state, stage, validation_stat
     if q:
         like = f"%{q.strip()}%"
         stmt = stmt.where(or_(
-            Opportunity.name.ilike(like), Opportunity.state.ilike(like),
+            Opportunity.name.ilike(like), Opportunity.state.ilike(like), Opportunity.city.ilike(like),
             Opportunity.notes.ilike(like), Opportunity.next_action.ilike(like),
             Opportunity.contact_name.ilike(like),
         ))
@@ -77,7 +77,7 @@ def export_csv(
     buf.write("﻿")  # BOM para o Excel abrir acentos corretamente
     w = csv.writer(buf, delimiter=";")
     w.writerow([
-        "ID", "Projeto", "UF/Estado", "Órgão/cliente", "Etapa", "Validação", "Valor informado (R$)",
+        "ID", "Projeto", "UF/Estado", "Município", "Órgão/cliente", "Etapa", "Validação", "Valor informado (R$)",
         "Duração (meses)", "Probabilidade (%)", "Vias de contratação", "Módulos", "Responsável",
         "Contato", "E-mail", "Telefone", "Próxima ação", "Data próxima ação", "Fonte", "Notas",
     ])
@@ -89,7 +89,7 @@ def export_csv(
 
     for r in rows:
         w.writerow([safe(x) for x in [
-            r.id, projects.get(r.project_id), r.state, r.name, r.stage, r.validation_status,
+            r.id, projects.get(r.project_id), r.state, r.city, r.name, r.stage, r.validation_status,
             r.amount, r.duration_months, r.probability, "; ".join(r.contract_paths or []),
             "; ".join(r.modules or []), users.get(r.owner_id), r.contact_name, r.contact_email,
             r.contact_phone, r.next_action, r.next_action_at.isoformat() if r.next_action_at else None,

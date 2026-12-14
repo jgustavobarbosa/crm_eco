@@ -195,13 +195,13 @@ function applyWidths(root = document) {
   // A CSP bloqueia atributos style no HTML; larguras são aplicadas via JS.
   $$("[data-w]", root).forEach(el => { el.style.width = el.dataset.w + "%"; });
 }
-function bars(obj, fmt, cls = "") {
+function bars(obj, fmt, cls = "", offset = 0) {
   const entries = Object.entries(obj || {}).filter(([, v]) => Number(v) > 0);
   if (!entries.length) return '<p class="muted">Sem dados.</p>';
   const max = Math.max(...entries.map(([, v]) => Number(v)), 1);
-  return `<div class="bars">${entries.map(([k, v]) => `
+  return `<div class="bars">${entries.map(([k, v], i) => `
     <div class="bar-row"><span>${esc(k)}</span>
-      <div class="bar-track"><div class="bar-fill ${cls}" data-w="${(Number(v) / max) * 100}"></div></div>
+      <div class="bar-track"><div class="bar-fill ${cls || "c" + (((i + offset) % 7) + 1)}" data-w="${(Number(v) / max) * 100}"></div></div>
       <b>${esc(fmt(v))}</b></div>`).join("")}</div>`;
 }
 function donut(obj, centerLabel) {
@@ -253,29 +253,146 @@ views.dashboard = async () => {
   const c = d.deadline_counts;
   $("#view").innerHTML = `
     <div class="grid">
-      <div class="card kpi accent"><span>Oportunidades</span><b>${d.opportunities}</b></div>
-      <div class="card kpi accent"><span>Soma dos valores informados</span><b title="${esc(d.pipeline_value_informed)}">${moneyText(d.pipeline_value_informed)}</b><span>${d.opportunities_without_amount} sem valor</span></div>
+      <div class="card kpi k1"><span>Oportunidades</span><b>${d.opportunities}</b></div>
+      <div class="card kpi k2"><span>Soma dos valores informados</span><b title="${esc(d.pipeline_value_informed)}">${moneyText(d.pipeline_value_informed)}</b><span>${d.opportunities_without_amount} sem valor</span></div>
       <div class="card kpi ${c["atrasado"] ? "danger" : ""}"><span>Prazos atrasados</span><b>${c["atrasado"]}</b></div>
       <div class="card kpi ${c["próximos 30 dias"] ? "warn" : ""}"><span>Vencem em 30 dias</span><b>${c["próximos 30 dias"]}</b></div>
-      <div class="card kpi"><span>Sem prazo informado</span><b>${c["sem prazo"]}</b></div>
-      <div class="card kpi"><span>Cobranças em aberto</span><b>${d.open_charges}</b><span>${moneyText(d.charges_open_value)} informados</span></div>
-      <div class="card kpi"><span>Alertas não lidos</span><b>${d.unread_alerts}</b></div>
+      <div class="card kpi ${c["sem prazo"] ? "none" : ""}"><span>Sem prazo informado</span><b>${c["sem prazo"]}</b></div>
+      <div class="card kpi k6"><span>Cobranças em aberto</span><b>${d.open_charges}</b><span>${moneyText(d.charges_open_value)} informados</span></div>
+      <div class="card kpi k3"><span>Alertas não lidos</span><b>${d.unread_alerts}</b></div>
     </div>
     ${proj && proj.reference_value ? `<div class="card"><b>Referência do projeto ${esc(proj.name)}:</b> ${money(proj.reference_value)} <span class="muted">${esc(proj.reference_note || "")}</span></div>` : ""}
+    <div class="card"><div class="row between"><h2>Presença no Brasil ${proj ? "· " + esc(proj.name) : "· visão geral ECOIA"}</h2><button class="btn small ghost" data-action="goto-map">Abrir mapa completo</button></div>
+      <div class="map-layout"><div id="dashMap"></div><div id="dashMapSide"></div></div></div>
     <div id="deadlines">${deadlinesTable(d)}</div>
     <div class="grid charts">
       <div class="card"><h3>Funil: oportunidades por etapa</h3>${bars(d.by_stage, v => v)}</div>
-      <div class="card"><h3>Valor informado por etapa</h3>${bars(d.value_by_stage, moneyText)}</div>
-      <div class="card"><h3>Valor informado por estado</h3>${bars(d.value_by_state, moneyText)}</div>
-      <div class="card"><h3>Valor informado por projeto</h3>${bars(d.value_by_project, moneyText)}</div>
+      <div class="card"><h3>Valor informado por etapa</h3>${bars(d.value_by_stage, moneyText, "", 2)}</div>
+      <div class="card"><h3>Valor informado por estado</h3>${bars(d.value_by_state, moneyText, "", 4)}</div>
+      <div class="card"><h3>Valor informado por projeto</h3>${bars(d.value_by_project, moneyText, "", 1)}</div>
       <div class="card"><h3>Situação de validação</h3>${donut(d.by_validation, "Validação")}</div>
       <div class="card"><h3>Oportunidades por responsável</h3>${donut(d.by_owner, "Responsáveis")}</div>
       <div class="card"><h3>Marcos por situação</h3>${donut(d.milestones_by_status, "Marcos")}</div>
       <div class="card"><h3>Cobranças por situação</h3>${donut(d.charges_by_status, "Cobranças")}</div>
       <div class="card"><h3>Retornos por colaborador</h3>${stacked(d.followups_by_assignee)}</div>
-      <div class="card"><h3>Módulos candidatos</h3>${bars(d.module_demand, v => v)}</div>
+      <div class="card"><h3>Módulos candidatos</h3>${bars(d.module_demand, v => v, "", 3)}</div>
     </div>
     <p class="help">A soma é aritmética sobre valores declarados; não representa receita contratada.</p>`;
+  applyWidths();
+  const m = await api(`/api/map?${pq()}`);
+  S._map = m;
+  drawMap($("#dashMap"), m, "sla", null, true);
+  $("#dashMapSide").innerHTML = mapRanking(m, true);
+};
+
+/* ---------------- Mapa do Brasil ---------------- */
+const SLA_CLS = { "atrasado": "sla-atrasado", "próximos 30 dias": "sla-prox", "sem prazo": "sla-sem", "em dia": "sla-ok" };
+const SLA_PILL = { "atrasado": "danger", "próximos 30 dias": "warn", "sem prazo": "", "em dia": "ok" };
+const SVGNS = "http://www.w3.org/2000/svg";
+S.mapMode = "sla";
+S.mapSel = null;
+function projectColor(name) {
+  const i = S.projects.findIndex(p => p.name === name);
+  return "c" + (((i < 0 ? 6 : i) % 7) + 1);
+}
+function mapLegend(mode) {
+  if (mode === "sla") return `<div class="map-legend"><span><i class="lg-atrasado"></i>Atrasado</span><span><i class="lg-prox"></i>Vence em 30 dias</span><span><i class="lg-sem"></i>Sem prazo informado</span><span><i class="lg-ok"></i>Em dia</span><span><i class="lg-empty"></i>Sem oportunidade</span></div>`;
+  return `<div class="map-legend"><span>menos</span>${[1, 2, 3, 4, 5].map(q => `<i class="lg-q${q}"></i>`).join("")}<span>mais ${mode === "value" ? "valor informado" : "oportunidades"}</span><span><i class="lg-empty"></i>Sem oportunidade</span></div>`;
+}
+function drawMap(host, data, mode, selected, compact = false) {
+  const M = window.BRAZIL_MAP;
+  if (!M) { host.innerHTML = '<p class="muted">Mapa indisponível.</p>'; return; }
+  const metric = st => mode === "value" ? Number(st.value) : st.count;
+  const max = Math.max(1, ...Object.values(data.states).map(metric));
+  const cls = uf => {
+    const st = data.states[uf];
+    if (!st) return "empty";
+    if (mode === "sla") return SLA_CLS[st.sla];
+    const v = metric(st);
+    return v > 0 ? "q" + Math.max(1, Math.ceil((v / max) * 5)) : "q1";
+  };
+  host.innerHTML = `<svg class="brmap" viewBox="${M.viewBox}" role="img" aria-label="Mapa do Brasil com oportunidades por estado">
+    ${Object.entries(M.states).map(([uf, d]) => `<path d="${d}" data-uf="${uf}" class="${cls(uf)} ${uf === selected ? "sel" : ""}"><title>${esc(uf)}${data.states[uf] ? ` · ${data.states[uf].count} oportunidade(s) · ${data.states[uf].sla}` : " · sem oportunidade"}</title></path>`).join("")}
+  </svg>${mapLegend(mode)}`;
+  const svg = $("svg", host);
+  const tiny = new Set(["DF", "SE", "AL", "PB", "RN", "PE", "ES", "RJ"]);
+  $$("path", svg).forEach(p => {
+    const uf = p.dataset.uf;
+    const b = p.getBBox();
+    let cx = b.x + b.width / 2, cy = b.y + b.height / 2;
+    if (uf === "DF") { cy -= 1; }
+    const st = data.states[uf];
+    if (!st && (compact || tiny.has(uf))) return;
+    const t = document.createElementNS(SVGNS, "text");
+    t.setAttribute("x", cx); t.setAttribute("y", cy + 3); t.setAttribute("text-anchor", "middle");
+    if (!st) t.setAttribute("class", "dim");
+    t.textContent = st ? `${uf} ${st.count}` : uf;
+    svg.appendChild(t);
+    if (st && !S.projectId) {
+      Object.keys(st.projects).forEach((name, i) => {
+        const c = document.createElementNS(SVGNS, "circle");
+        c.setAttribute("cx", cx - 6 + i * 7); c.setAttribute("cy", cy + 10); c.setAttribute("r", 3);
+        c.setAttribute("class", "dot " + projectColor(name));
+        svg.appendChild(c);
+      });
+    }
+  });
+  svg.addEventListener("click", e => {
+    const p = e.target.closest("path[data-uf]");
+    if (!p) return;
+    S.mapSel = p.dataset.uf;
+    if (compact) { show("map"); return; }
+    drawMap(host, data, mode, S.mapSel);
+    $("#mapSide").innerHTML = statePanel(data, S.mapSel);
+    applyWidths($("#mapSide"));
+  });
+}
+function mapRanking(data, compact = false) {
+  const rows = Object.values(data.states).sort((a, b) => b.count - a.count || Number(b.value) - Number(a.value));
+  const sm = data.summary;
+  const sla = sm.sla_counts;
+  return `<div class="stack">
+    <div class="grid">
+      <div class="card kpi k1"><span>Estados com presença</span><b>${sm.states}</b><span>de 27</span></div>
+      <div class="card kpi k5"><span>Municípios informados</span><b>${sm.cities}</b></div>
+      <div class="card kpi k2"><span>Projetos</span><b>${sm.projects.length}</b></div>
+    </div>
+    <div><b>Situação de prazo (SLA)</b><div class="chips-row">
+      <span class="pill danger">atrasado ${sla["atrasado"]}</span><span class="pill warn">30 dias ${sla["próximos 30 dias"]}</span><span class="pill">sem prazo ${sla["sem prazo"]}</span><span class="pill ok">em dia ${sla["em dia"]}</span></div></div>
+    ${!S.projectId && sm.projects.length ? `<div><b>Projetos</b><div class="legend">${sm.projects.map(p => `<span><i class="sw${projectColor(p).slice(1)}"></i>${esc(p)}</span>`).join("")}</div></div>` : ""}
+    <div class="table-wrap"><table><thead><tr><th>UF</th><th>Oport.</th><th>Valor informado</th><th>SLA</th></tr></thead><tbody>
+      ${rows.slice(0, compact ? 8 : 27).map(st => `<tr class="clickable" data-action="map-state" data-uf="${st.uf}"><td><b>${st.uf}</b> <span class="muted">${esc(st.name)}</span></td><td>${st.count}</td><td>${moneyText(st.value)}</td><td><span class="pill ${SLA_PILL[st.sla]}">${esc(st.sla)}</span></td></tr>`).join("") || '<tr><td colspan="4" class="muted">Nenhuma oportunidade com UF reconhecida.</td></tr>'}
+    </tbody></table></div>
+    ${data.unmapped.length ? `<p class="help">${data.unmapped.length} oportunidade(s) com UF não reconhecida: ${data.unmapped.map(u => esc(u.state)).join(", ")}. Use a sigla (ex.: GO) ou o nome do estado.</p>` : ""}
+  </div>`;
+}
+function statePanel(data, uf) {
+  const st = data.states[uf];
+  const back = '<button class="btn small ghost" data-action="map-clear">Ver todos os estados</button>';
+  if (!st) return `<div class="card state-panel"><div class="row between"><h3>${esc(uf)}</h3>${back}</div><p class="muted">Nenhuma oportunidade neste estado${S.projectId ? " para este projeto" : ""}.</p>${canEdit() ? `<button class="btn" data-action="new-opp-uf" data-uf="${uf}">Nova oportunidade em ${esc(uf)}</button>` : ""}</div>`;
+  return `<div class="card state-panel"><div class="row between"><h3>${esc(st.name)} <span class="pill ${SLA_PILL[st.sla]}">${esc(st.sla)}</span></h3>${back}</div>
+    <div class="grid"><div class="card kpi k1"><span>Oportunidades</span><b>${st.count}</b></div><div class="card kpi k2"><span>Valor informado</span><b>${moneyText(st.value)}</b><span>${st.without_amount} sem valor</span></div></div>
+    <h3>Por projeto</h3>${bars(Object.fromEntries(Object.entries(st.projects).map(([k, v]) => [k, v.count])), v => v)}
+    <h3>Municípios</h3><div class="chips-row">${Object.entries(st.cities).map(([c, n]) => `<span class="pill brand">${esc(c)}: ${n}</span>`).join("")}</div>
+    <h3>Oportunidades</h3><div class="opp-list">${st.opportunities.map(o => `<div class="opp-item" data-action="open-opp" data-id="${o.id}">
+      <div class="row between"><b>${esc(o.name)}</b><span class="pill ${SLA_PILL[o.sla]}">${esc(o.sla)}</span></div>
+      <span class="help">${esc(o.city || "município não informado")} · ${esc(o.project || "")} · ${esc(o.stage)} · ${o.amount ? moneyText(o.amount) : "valor não informado"} · ${esc(o.owner || "sem responsável")}</span></div>`).join("")}</div></div>`;
+}
+views.map = async () => {
+  const data = await api(`/api/map?${pq()}`);
+  S._map = data;
+  const proj = S.projects.find(p => String(p.id) === String(S.projectId));
+  const sm = data.summary;
+  const mode = (k, l) => `<button data-action="map-mode" data-mode="${k}" aria-pressed="${S.mapMode === k}">${l}</button>`;
+  $("#view").innerHTML = `
+    <div class="card hero"><div class="row between"><div><h2>${proj ? `Mapa do projeto ${esc(proj.name)}` : "Visão geral ECOIA no Brasil"}</h2>
+      <p class="muted">${sm.opportunities} oportunidade(s) em ${sm.states} estado(s) e ${sm.cities} município(s) · ${moneyText(sm.value_informed)} informados${proj ? "" : ` · ${sm.projects.length} projeto(s)`}</p>
+      ${!proj ? `<div class="chips">${sm.projects.map(p => `<span class="chip"><i class="sw${projectColor(p).slice(1)}"></i>${esc(p)}</span>`).join("")}</div>` : ""}</div>
+      <div class="seg" role="group" aria-label="Colorir o mapa por">${mode("sla", "Situação de prazo")}${mode("count", "Quantidade")}${mode("value", "Valor")}</div></div>
+      <p class="help">Escolha o projeto no topo para ver o mapa de um projeto, ou "Todos os projetos" para a visão geral. Clique num estado para ver municípios e oportunidades.</p></div>
+    <div class="map-layout"><div class="card"><div id="bigMap"></div></div><div id="mapSide"></div></div>`;
+  drawMap($("#bigMap"), data, S.mapMode, S.mapSel);
+  $("#mapSide").innerHTML = S.mapSel ? statePanel(data, S.mapSel) : `<div class="card">${mapRanking(data)}</div>`;
   applyWidths();
 };
 
@@ -295,7 +412,8 @@ async function oppFields(projectId) {
   const mods = (await modulesFor(projectId)).filter(m => m.active);
   return [
     { name: "project_id", label: "Projeto", type: "select", numeric: true, required: true, options: S.projects.filter(p => p.active).map(p => [p.id, p.name]), help: "Ao trocar de projeto, salve e reabra para ver o catálogo novo." },
-    { name: "state", label: "UF / Estado", required: true, placeholder: "ex.: GO" },
+    { name: "state", label: "UF / Estado", required: true, placeholder: "ex.: GO", help: "Use a sigla ou o nome do estado para aparecer no mapa." },
+    { name: "city", label: "Município", placeholder: "ex.: Goiânia" },
     { name: "name", label: "Órgão / cliente", required: true },
     { name: "stage", label: "Etapa", type: "select", options: S.meta.stages },
     { name: "validation_status", label: "Validação", type: "select", options: S.meta.validation_statuses },
@@ -314,11 +432,11 @@ async function oppFields(projectId) {
     { name: "notes", label: "Notas", type: "textarea", full: true, help: "Sem dados clínicos." },
   ];
 }
-async function editOpportunity(o) {
+async function editOpportunity(o, preset = {}) {
   const projectId = o ? o.project_id : (S.projectId ? Number(S.projectId) : (S.projects[0] || {}).id);
   if (!projectId) { toast("Cadastre um projeto antes."); return; }
   const fields = await oppFields(projectId);
-  openDialog(o ? `Oportunidade #${o.id}` : "Nova oportunidade", fields, o || { project_id: projectId }, async v => {
+  openDialog(o ? `Oportunidade #${o.id}` : "Nova oportunidade", fields, o || { project_id: projectId, ...preset }, async v => {
     if (o) await api(`/api/opportunities/${o.id}`, { method: "PATCH", body: v });
     else await api("/api/opportunities", { method: "POST", body: v });
     toast("Oportunidade salva.");
@@ -352,7 +470,7 @@ views.opportunities = async () => {
     <div class="card table-wrap"><table>
       <thead><tr><th>Estado</th><th>Órgão / cliente</th><th>Etapa</th><th>Valor informado</th><th>Duração</th><th>Projeto</th><th>Módulos</th><th>Validação</th><th>Responsável</th><th></th></tr></thead>
       <tbody>${rows.map(r => `<tr class="clickable" data-action="open-opp" data-id="${r.id}">
-        <td><b>${esc(r.state)}</b></td><td>${esc(r.name)}</td><td>${esc(r.stage)}</td><td>${money(r.amount)}</td>
+        <td><b>${esc(r.state)}</b>${r.city ? `<div class="help">${esc(r.city)}</div>` : ""}</td><td>${esc(r.name)}</td><td>${esc(r.stage)}</td><td>${money(r.amount)}</td>
         <td>${r.duration_months ? r.duration_months + " meses" : '<span class="muted">—</span>'}</td>
         <td>${esc(projectName(r.project_id))}</td>
         <td>${(r.modules || []).map(m => `<span class="pill">${esc(m)}</span>`).join("") || '<span class="muted">—</span>'}</td>
@@ -694,6 +812,11 @@ views.account = async () => {
 const actions = {
   async logout() { try { await api("/api/auth/logout", { method: "POST" }); } catch (_) { /* ignora */ } showLogin(); },
   "close-dialog"() { $("#dialog").close(); },
+  "goto-map"() { S.mapSel = null; show("map"); },
+  "map-mode"(el) { S.mapMode = el.dataset.mode; render(); },
+  "map-state"(el) { S.mapSel = el.dataset.uf; if (S.view !== "map") show("map"); else render(); },
+  "map-clear"() { S.mapSel = null; render(); },
+  async "new-opp-uf"(el) { await editOpportunity(null, { state: el.dataset.uf }); },
   "toggle-theme"() { setTheme(document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark"); },
   "dl-filter"(el) {
     S.dlFilter = el.dataset.k;

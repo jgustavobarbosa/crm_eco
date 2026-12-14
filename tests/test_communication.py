@@ -315,3 +315,29 @@ def test_overdue_followup_reminds_daily_until_answered(world, db):
     f.status = "respondido"
     db.commit()
     assert [a for a in process_alerts(db, now=NOW + timedelta(days=2)) if a.kind == "followup"] == []
+
+
+def test_brazil_map_by_state_city_and_sla(world, login):
+    a = login("admin@ecoia.com.br")
+    go = _go(a)
+    assert a.patch(f"/api/opportunities/{go['id']}", json={"city": "Goiânia"}).status_code == 200
+    past = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
+    a.post("/api/milestones", json={"opportunity_id": go["id"], "title": "Atrasado", "due_at": past})
+    a.post("/api/opportunities", json={"project_id": world["hemo"].id, "state": "Goiás", "city": "Anápolis",
+                                       "name": "Hospital X", "amount": "1000",
+                                       "next_action_at": (datetime.now(timezone.utc) + timedelta(days=90)).isoformat()})
+    a.post("/api/opportunities", json={"project_id": world["hemo"].id, "state": "Atlantida", "name": "Sem UF"})
+    m = a.get("/api/map").json()
+    gost = m["states"]["GO"]
+    assert gost["count"] == 2 and gost["sla"] == "atrasado"
+    assert gost["cities"] == {"Goiânia": 1, "Anápolis": 1}
+    assert gost["projects"]["HemoDigital"]["count"] == 2
+    assert set(m["states"]) == {"GO", "DF", "AM", "PA"}
+    assert [u["name"] for u in m["unmapped"]] == ["Sem UF"]
+    assert m["summary"]["states"] == 4 and m["summary"]["cities"] == 2
+    assert m["states"]["DF"]["sla"] == "sem prazo"
+    # isolamento: outra empresa não vê nada
+    b = login("admin@outra.com.br")
+    assert b.get("/api/map").json()["states"] == {}
+    # filtro por projeto
+    assert a.get(f"/api/map?project_id={world['other'].id}").json()["states"] == {}

@@ -91,6 +91,7 @@ class Opportunity(Base):
     tenant_id: Mapped[int] = mapped_column(ForeignKey("tenants.id"), index=True, nullable=False)
     project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"), index=True, nullable=False)
     state: Mapped[str] = mapped_column(String(80), nullable=False)
+    city: Mapped[str | None] = mapped_column(String(120))
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     stage: Mapped[str] = mapped_column(String(50), default="Descoberta", nullable=False)
     validation_status: Mapped[str] = mapped_column(String(40), default="a validar", nullable=False)

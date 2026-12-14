@@ -105,6 +105,7 @@ class _OpportunityFields(Strict):
     contract_paths: list[Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]] | None = Field(default=None, max_length=20)
     modules: list[Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=20)]] | None = Field(default=None, max_length=50)
     owner_id: int | None = None
+    city: str | None = Field(default=None, max_length=120)
     contact_name: str | None = Field(default=None, max_length=160)
     contact_email: EmailStr | None = None
     contact_phone: Phone | None = None
@@ -114,7 +115,7 @@ class _OpportunityFields(Strict):
     notes: str | None = Field(default=None, max_length=10000)
 
     _blank = field_validator(
-        "contact_email", "contact_phone", "next_action_at", "amount", "duration_months",
+        "contact_email", "contact_phone", "next_action_at", "city", "amount", "duration_months",
         "probability", "owner_id", mode="before",
     )(_blank_to_none)
 

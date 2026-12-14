@@ -10,6 +10,7 @@ from datetime import timedelta
 from app.communication import PLACEHOLDERS
 from app.config import get_email_settings, get_whatsapp_settings
 from app.db import get_db, utcnow
+from app.geo import UFS, uf_of
 from app.models import (
     CHARGE_KINDS, CHARGE_STATUSES, MILESTONE_STATUSES, ROLES, STAGES, VALIDATION_STATUSES,
     AUDIENCES, COMMUNICATION_STATUSES, FOLLOWUP_STATUSES, Alert, AuditLog, Charge, FollowUp,
@@ -214,3 +215,113 @@ def list_audit(
         d["user_name"] = names.get(r.user_id)
         out.append(d)
     return out
+
+
+SLA_ORDER = ("atrasado", "próximos 30 dias", "sem prazo", "em dia")
+
+
+def opportunity_sla(db: Session, rows: list[Opportunity], now) -> dict[int, str]:
+    """Situação de prazo de cada oportunidade: o pior entre próxima ação, marcos, cobranças e retornos."""
+    soon = now + timedelta(days=30)
+    worst: dict[int, int] = {r.id: SLA_ORDER.index("em dia") for r in rows}
+
+    def mark(opp_id, due):
+        if opp_id not in worst:
+            return
+        if due is None:
+            level = "sem prazo"
+        elif due < now:
+            level = "atrasado"
+        elif due <= soon:
+            level = "próximos 30 dias"
+        else:
+            return
+        worst[opp_id] = min(worst[opp_id], SLA_ORDER.index(level))
+
+    ids = list(worst)
+    for r in rows:
+        if r.stage not in ("Contratada", "Perdida"):
+            mark(r.id, r.next_action_at)
+    if ids:
+        for m in db.scalars(select(Milestone).where(
+            Milestone.opportunity_id.in_(ids), Milestone.deleted_at.is_(None),
+            Milestone.status.notin_(["concluido", "cancelado"]),
+        )):
+            mark(m.opportunity_id, m.due_at)
+        for c in db.scalars(select(Charge).where(
+            Charge.opportunity_id.in_(ids), Charge.deleted_at.is_(None),
+            Charge.status.notin_(["pago", "cancelado"]),
+        )):
+            mark(c.opportunity_id, c.due_at)
+        for f in db.scalars(select(FollowUp).where(
+            FollowUp.opportunity_id.in_(ids), FollowUp.deleted_at.is_(None), FollowUp.status == "pendente",
+        )):
+            mark(f.opportunity_id, f.due_at)
+    return {k: SLA_ORDER[v] for k, v in worst.items()}
+
+
+@router.get("/map")
+def brazil_map(project_id: int | None = None, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Oportunidades por estado (e município), com situação de prazo, para o mapa do Brasil."""
+    stmt = select(Opportunity).where(
+        Opportunity.tenant_id == user.tenant_id, Opportunity.deleted_at.is_(None),
+    )
+    if project_id:
+        stmt = stmt.where(Opportunity.project_id == project_id)
+    rows = db.scalars(stmt.order_by(Opportunity.state, Opportunity.name)).all()
+    projects = {p.id: p.name for p in db.scalars(select(Project).where(Project.tenant_id == user.tenant_id))}
+    names = {u.id: u.full_name for u in db.scalars(select(User).where(User.tenant_id == user.tenant_id))}
+    sla = opportunity_sla(db, rows, utcnow())
+
+    states: dict[str, dict] = {}
+    unmapped: list[dict] = []
+    for r in rows:
+        item = {
+            "id": r.id, "name": r.name, "state": r.state, "city": r.city, "stage": r.stage,
+            "validation_status": r.validation_status,
+            "amount": str(r.amount) if r.amount is not None else None,
+            "project": projects.get(r.project_id), "project_id": r.project_id,
+            "owner": names.get(r.owner_id), "sla": sla[r.id],
+        }
+        uf = uf_of(r.state)
+        if uf is None:
+            unmapped.append(item)
+            continue
+        st = states.setdefault(uf, {
+            "uf": uf, "name": UFS[uf], "count": 0, "value": Decimal("0"), "without_amount": 0,
+            "sla": "em dia", "sla_counts": {k: 0 for k in SLA_ORDER}, "projects": {}, "cities": {},
+            "opportunities": [],
+        })
+        st["count"] += 1
+        if r.amount is None:
+            st["without_amount"] += 1
+        else:
+            st["value"] += r.amount
+        st["sla_counts"][sla[r.id]] += 1
+        if SLA_ORDER.index(sla[r.id]) < SLA_ORDER.index(st["sla"]):
+            st["sla"] = sla[r.id]
+        pname = projects.get(r.project_id, "?")
+        pr = st["projects"].setdefault(pname, {"count": 0, "value": Decimal("0")})
+        pr["count"] += 1
+        pr["value"] += r.amount or 0
+        city = r.city or "município não informado"
+        st["cities"][city] = st["cities"].get(city, 0) + 1
+        st["opportunities"].append(item)
+
+    for st in states.values():
+        st["value"] = str(st["value"])
+        st["projects"] = {k: {"count": v["count"], "value": str(v["value"])} for k, v in sorted(st["projects"].items())}
+    used_projects = sorted({projects.get(r.project_id, "?") for r in rows})
+    total = sum((r.amount for r in rows if r.amount is not None), Decimal("0"))
+    return {
+        "states": states,
+        "unmapped": unmapped,
+        "summary": {
+            "states": len(states),
+            "cities": len({(uf_of(r.state), r.city) for r in rows if r.city and uf_of(r.state)}),
+            "opportunities": len(rows),
+            "projects": used_projects,
+            "value_informed": str(total),
+            "sla_counts": {k: sum(1 for v in sla.values() if v == k) for k in SLA_ORDER},
+        },
+    }

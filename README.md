@@ -21,7 +21,8 @@ da ECOIA podem ser criados pela própria tela, cada um com o seu catálogo.
 | Alertas por e-mail | Com SMTP configurado, cada pessoa recebe **um e-mail-resumo** com os alertas novos dela (sem responsável, vai para os admins). Cada um pode desligar em **Minha conta**. |
 | Comunicação | **Biblioteca de respostas** (modelos para colaboradores e para clientes, com campos como `{{contato}}`, `{{orgao}}`, `{{proxima_acao}}`), envio de e-mail na hora, agendado ou rascunho, e histórico por oportunidade. |
 | Cobrança de retorno | Pede um retorno a um colaborador com prazo; a pessoa recebe e-mail, responde no CRM e, se atrasar, é lembrada **uma vez por dia** até responder. |
-| Aparência | Logo ECOIA, tema claro e **escuro** (botão no topo; lembra a escolha e segue o sistema na primeira vez). |
+| Mapa do Brasil | Oportunidades por estado e município, por projeto ou na visão geral ECOIA (todos os projetos), colorido por situação de prazo (SLA), quantidade ou valor. Mapa: [@svg-maps/brazil](https://github.com/VictorCazanave/svg-maps) / mapsvg.com, licença CC BY 4.0. |
+| Aparência | Marca Eco.IA360 em degradê, gráficos multicoloridos, tema claro e **escuro** (botão no topo; lembra a escolha e segue o sistema na primeira vez). |
 | WhatsApp | Preparado e **desligado**. Só envia se o administrador configurar a conta oficial e se o colaborador registrar telefone e consentimento no perfil. |
 | Auditoria | Toda criação, alteração e exclusão fica registrada com antes/depois. Exclusões são lógicas. |
 | Isolamento | Cada consulta é filtrada pelo espaço de trabalho do usuário logado; o navegador nunca escolhe o `tenant_id`. |

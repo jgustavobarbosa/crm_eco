@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# Instalação automática do CRM ECOIA numa VPS que já roda outros serviços.
+# Instalação automática do CRM (ECOIA, InnovaIA…) numa VPS que já roda outros serviços.
 #
 # Uso (a partir da pasta do repositório clonado, por exemplo /opt/crm-ecoia):
 #   sudo bash deploy/vps/install.sh
 #
 # Opções por variável de ambiente (todas opcionais; o script pergunta o que faltar):
 #   CRM_DOMAIN=crm.ecoia360.online  ADMIN_EMAIL=...  ADMIN_NAME=...  ADMIN_PASSWORD=...
+#   CRM_INSTANCE=crm-innovaia  BRAND=innovaia  (segunda empresa na mesma VPS, em outra pasta)
 #   CRM_PORT=8080   SKIP_PROXY=1 (não mexe no proxy)   SKIP_CRON=1 (não cria backup diário)
 #   ASSUME_YES=1 (não pede confirmações)   SKIP_BUILD=1 (usa imagem já construída)
 #
@@ -17,7 +18,6 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"
 ENV_FILE="$HERE/.env"
-NGINX_SITE_NAME="crm-ecoia"
 LOG="$REPO/install.log"
 
 c_ok() { printf '\033[32m✔ %s\033[0m\n' "$*"; }
@@ -49,7 +49,7 @@ get_env() { grep -E "^$1=" "$ENV_FILE" 2>/dev/null | head -1 | cut -d= -f2- | se
 compose() { (cd "$HERE" && docker compose "$@"); }
 
 exec > >(tee -a "$LOG") 2>&1
-echo "===== $(date -Is) instalação do CRM ECOIA ====="
+echo "===== $(date -Is) instalação do CRM ====="
 [[ $EUID -eq 0 ]] || die "Rode com sudo: sudo bash deploy/vps/install.sh"
 [[ -f "$HERE/docker-compose.yml" ]] || die "Rode a partir do repositório clonado (não achei deploy/vps/docker-compose.yml)."
 
@@ -98,12 +98,21 @@ c_info "2/8 Configuração"
 [[ -f "$ENV_FILE" ]] || cp "$HERE/.env.example" "$ENV_FILE"
 chmod 600 "$ENV_FILE"
 
+CRM_INSTANCE="${CRM_INSTANCE:-$(get_env CRM_INSTANCE)}"; CRM_INSTANCE="${CRM_INSTANCE:-crm-ecoia}"
+[[ "$CRM_INSTANCE" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || die "CRM_INSTANCE inválido (use letras minúsculas, números e hífen)."
+BRAND="${BRAND:-$(get_env BRAND)}"; BRAND="${BRAND:-ecoia}"
+NGINX_SITE_NAME="$CRM_INSTANCE"
+set_env CRM_INSTANCE "$CRM_INSTANCE"
+set_env BRAND "$BRAND"
+c_ok "Instalação: $CRM_INSTANCE (marca: $BRAND)"
+
 CRM_DOMAIN="${CRM_DOMAIN:-$(get_env CRM_DOMAIN)}"
-ask CRM_DOMAIN "Endereço do CRM" "crm.ecoia360.online"
+DEFAULT_DOMAIN="crm.ecoia360.online"; [[ "$BRAND" == "innovaia" ]] && DEFAULT_DOMAIN="crm.innovaia.tech"
+ask CRM_DOMAIN "Endereço do CRM" "$DEFAULT_DOMAIN"
 
 CRM_PORT="${CRM_PORT:-$(get_env CRM_PORT)}"
 port_busy() { ss -tlnH "( sport = :$1 )" | grep -q . ; }
-mine_on_port() { docker ps --filter "name=crm-ecoia-web" --format '{{.Ports}}' | grep -q ":$1->"; }
+mine_on_port() { docker ps --filter "name=^${CRM_INSTANCE}-web-1$" --format '{{.Ports}}' | grep -q ":$1->"; }
 if [[ -z "$CRM_PORT" ]] || { port_busy "$CRM_PORT" && ! mine_on_port "$CRM_PORT"; }; then
   for p in $(seq 8080 8099); do
     if ! port_busy "$p" || mine_on_port "$p"; then CRM_PORT=$p; break; fi
@@ -118,7 +127,7 @@ set_env CRM_BIND "127.0.0.1"
 set_env COOKIE_SECURE "true"
 valid_secret() { [[ "$1" =~ ^[A-Za-z0-9_-]{32,}$ ]]; }
 if ! valid_secret "$(get_env POSTGRES_PASSWORD)"; then
-  if docker volume inspect crm-ecoia_pgdata >/dev/null 2>&1; then
+  if docker volume inspect "${CRM_INSTANCE}_pgdata" >/dev/null 2>&1; then
     die "POSTGRES_PASSWORD inválida no .env, mas o banco já existe. Restaure a senha original no .env."
   fi
   set_env POSTGRES_PASSWORD "$(rand 40)"
@@ -126,7 +135,7 @@ fi
 valid_secret "$(get_env JWT_SECRET)" || set_env JWT_SECRET "$(rand 64)"
 
 NEED_ADMIN=1
-if docker ps -a --format '{{.Names}}' | grep -q '^crm-ecoia-db-1$'; then
+if docker ps -a --format '{{.Names}}' | grep -qx "${CRM_INSTANCE}-db-1"; then
   if compose exec -T db psql -U crm -d crm -tAc "select count(*) from users where role='admin'" 2>/dev/null | grep -qv '^0$'; then
     NEED_ADMIN=0
   fi
@@ -207,7 +216,7 @@ elif [[ "$PROXY" == "nginx" ]]; then
     if [[ ! -f "$SITE" ]]; then NEW_SITE=1; fi
     if ! grep -qs "managed-by-certbot\|ssl_certificate" "$SITE"; then
       cat > "$SITE" <<EOF
-# CRM ECOIA (criado por deploy/vps/install.sh). Remover: apague este arquivo e recarregue o Nginx.
+# CRM $CRM_INSTANCE (criado por deploy/vps/install.sh). Remover: apague este arquivo e recarregue o Nginx.
 server {
     listen 80;
     server_name $CRM_DOMAIN;
@@ -255,7 +264,7 @@ else
   c_warn "Proxy detectado: '$PROXY'. Não configuro esse tipo automaticamente."
   echo "   Aponte $CRM_DOMAIN para http://127.0.0.1:$CRM_PORT no seu proxy."
   echo "   Proxy em Docker (Nginx Proxy Manager/Traefik/Caddy): defina PROXY_NETWORK no .env,"
-  echo "   rode este script de novo e encaminhe para crm-ecoia-web-1:8000. Veja GUIA-HOSTINGER.md."
+  echo "   rode este script de novo e encaminhe para ${CRM_INSTANCE}-web-1:8000. Veja GUIA-HOSTINGER.md."
 fi
 
 # ---------------------------------------------------------------- 8. Backup diário

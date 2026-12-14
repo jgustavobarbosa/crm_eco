@@ -345,6 +345,17 @@ produção: o `-v` apaga o banco.
 
 ---
 
+## Mais de uma empresa (marca configurável)
+
+O mesmo código serve CRMs de empresas diferentes. Cada empresa é uma instalação separada, com
+banco, usuários, domínio e logo próprios. A variável `BRAND` escolhe a marca (`ecoia` ou `innovaia`;
+logos em `static/brands/<marca>/`, cores e nomes em `app/brand.py`) e `CRM_INSTANCE` dá nomes
+próprios aos containers e ao volume do banco na VPS. Passo a passo da InnovaIA:
+[deploy/vps/GUIA-INNOVAIA.md](deploy/vps/GUIA-INNOVAIA.md).
+
+Para uma nova marca: crie `static/brands/<id>/` (logo-symbol, favicon, apple-touch-icon), adicione
+a entrada em `BRANDS` de `app/brand.py` e use `BRAND=<id>` no `.env` da nova instalação.
+
 ## Limitações conhecidas
 
 - Sem recuperação de senha por e-mail: o administrador redefine em **Equipe → Editar**.

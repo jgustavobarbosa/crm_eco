@@ -4,10 +4,11 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 
+from app.brand import brand_css, brand_js, get_brand
 from app.config import get_alert_settings, get_settings
 from app.db import get_engine
 from app.routers import auth, communications, execution, insights, opportunities, projects, tracking, users
@@ -31,6 +32,7 @@ def _alerts_loop(stop: threading.Event) -> None:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings = get_settings()  # falha cedo se JWT_SECRET estiver ausente
+    get_brand()  # falha cedo se BRAND for inválida
     stop = threading.Event()
     if settings.run_alerts_in_web:
         threading.Thread(target=_alerts_loop, args=(stop,), daemon=True, name="alerts").start()
@@ -39,7 +41,7 @@ async def lifespan(app: FastAPI):
     stop.set()
 
 
-app = FastAPI(title="CRM ECOIA", version="1.0.0", lifespan=lifespan)
+app = FastAPI(title="CRM", version="1.1.0", lifespan=lifespan)
 
 
 @app.middleware("http")
@@ -67,6 +69,17 @@ def healthz():
     except Exception:  # noqa: BLE001
         return JSONResponse({"status": "erro", "database": "indisponível"}, status_code=503)
     return {"status": "ok", "database": "ok"}
+
+
+@app.get("/brand.js", include_in_schema=False)
+def brand_script():
+    return Response(brand_js(get_brand()), media_type="application/javascript",
+                    headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/brand.css", include_in_schema=False)
+def brand_style():
+    return Response(brand_css(get_brand()), media_type="text/css", headers={"Cache-Control": "no-cache"})
 
 
 for r in (auth.router, users.router, projects.router, opportunities.router, tracking.router, insights.router,

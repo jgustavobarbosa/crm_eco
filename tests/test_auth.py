@@ -10,7 +10,7 @@ def test_healthz_checks_database(anon):
 def test_static_index_served_with_csp(anon):
     r = anon.get("/")
     assert r.status_code == 200
-    assert "CRM ECOIA" in r.text
+    assert "/brand.js" in r.text and "data-brand-logo" in r.text
     assert "script-src 'self'" in r.headers["content-security-policy"]
     assert anon.get("/app.js").status_code == 200
 

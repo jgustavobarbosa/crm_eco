@@ -3,17 +3,19 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>CRM ECOIA</title>
-  <link rel="icon" href="/favicon.png" type="image/png">
-  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <title>CRM</title>
+  <link rel="icon" href="data:," type="image/png">
+  <link rel="apple-touch-icon" href="data:,">
+  <script src="/brand.js"></script>
   <script src="/theme.js"></script>
   <link rel="stylesheet" href="/app.css">
+  <link rel="stylesheet" href="/brand.css">
   <script src="/brazil-map.js" defer></script>
   <script src="/app.js" defer></script>
 </head>
 <body>
 <header class="topbar">
-  <div class="brand"><img src="/logo-symbol.svg" alt="" width="30" height="30"><span class="wordmark" aria-label="Eco.IA360"><span class="w-eco">Eco.</span><span class="w-ia">IA</span><span class="w-360">360</span></span><span class="divider"></span><div><strong>CRM</strong><small>Oportunidades por projeto</small></div></div>
+  <div class="brand"><span class="logo" data-brand-logo></span><span class="divider"></span><div><strong>CRM</strong><small>Oportunidades por projeto</small></div></div>
   <div class="top-actions hidden" id="topActions">
     <label class="project-pick">Projeto
       <select id="projectFilter" aria-label="Filtrar por projeto"></select>
@@ -27,10 +29,9 @@
 <main>
   <section id="login" class="login hidden">
    <div class="login-side">
-      <img src="/logo-symbol.svg" alt="" width="64" height="64">
-      <span class="wordmark big" aria-label="Eco.IA360"><span class="w-eco">Eco.</span><span class="w-ia">IA</span><span class="w-360">360</span></span>
+      <span class="logo big" data-brand-logo></span>
       <span class="rule"></span>
-      <p>CRM de oportunidades, execução e prestação de contas dos projetos da ECOIA.</p>
+      <p data-brand-tagline></p>
       <div class="facts"><span>Oportunidades por estado e município</span><span>Prazos, alertas e cobrança de retorno</span><span>Documentos no Drive de cada projeto</span></div>
    </div>
    <div class="login-card">

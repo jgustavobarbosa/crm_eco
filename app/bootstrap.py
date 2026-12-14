@@ -6,8 +6,8 @@ Variáveis:
   BOOTSTRAP_EMAIL      e-mail do administrador (obrigatório)
   BOOTSTRAP_PASSWORD   senha com 12+ caracteres (obrigatório; remova depois de rodar)
   BOOTSTRAP_NAME       nome do administrador (padrão: Administrador)
-  TENANT_NAME          nome do espaço de trabalho (padrão: ECOIA)
-  BOOTSTRAP_SEED       true/false: cadastrar HemoDigital, M1–M8 e GO/DF/AM/PA (padrão: true)
+  TENANT_NAME          nome do espaço de trabalho (padrão: nome da empresa da marca, BRAND)
+  BOOTSTRAP_SEED       true/false: cadastrar HemoDigital, M1–M8 e GO/DF/AM/PA (padrão: true só na marca ecoia)
 
 Uso: python -m app.bootstrap
 """
@@ -16,6 +16,7 @@ import sys
 
 from sqlalchemy import inspect, select
 
+from app.brand import get_brand
 from app.config import _bool
 from app.db import get_engine, session
 from app.models import Tenant, User
@@ -31,8 +32,9 @@ def main() -> int:
     email = os.getenv("BOOTSTRAP_EMAIL", "").strip().lower()
     password = os.getenv("BOOTSTRAP_PASSWORD", "")
     name = os.getenv("BOOTSTRAP_NAME", "Administrador").strip() or "Administrador"
-    tenant_name = os.getenv("TENANT_NAME", "ECOIA").strip() or "ECOIA"
-    do_seed = _bool("BOOTSTRAP_SEED", True)
+    brand = get_brand()
+    tenant_name = os.getenv("TENANT_NAME", brand.company).strip() or brand.company
+    do_seed = _bool("BOOTSTRAP_SEED", brand.seed_demo)
 
     if not email or "@" not in email:
         print("Defina BOOTSTRAP_EMAIL.", file=sys.stderr)

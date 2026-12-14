@@ -11,6 +11,7 @@ from collections.abc import Callable
 from email.message import EmailMessage
 from email.utils import formataddr, make_msgid
 
+from app.brand import get_brand
 from app.config import EmailSettings, get_email_settings
 from app.models import Alert, NotificationAttempt, User
 
@@ -44,7 +45,7 @@ class EmailChannel:
 
     def footer(self) -> str:
         url = self.settings.app_url
-        return f"\n\n--\nCRM ECOIA{f' · {url}' if url else ''}\nMensagem automática."
+        return f"\n\n--\n{get_brand().product}{f' · {url}' if url else ''}\nMensagem automática."
 
     def send(self, to: list[str], subject: str, body: str, reply_to: str | None = None) -> str | None:
         """Envia e devolve None se deu certo, ou a mensagem de erro."""
@@ -54,7 +55,7 @@ class EmailChannel:
         if not to:
             return "Nenhum destinatário com e-mail."
         msg = EmailMessage()
-        msg["From"] = self.settings.sender if "<" in self.settings.sender else formataddr(("CRM ECOIA", self.settings.sender))
+        msg["From"] = self.settings.sender if "<" in self.settings.sender else formataddr((get_brand().product, self.settings.sender))
         msg["To"] = ", ".join(to)
         msg["Subject"] = subject.replace("\n", " ").strip()[:200]
         msg["Message-ID"] = make_msgid(domain="crm.ecoia")
@@ -82,7 +83,8 @@ class EmailChannel:
                 lines.append(f"\n{heads.get(current, current.upper())}")
             lines.append(f"- {a.title}: {a.body}")
         n = len(alerts)
-        subject = f"[CRM ECOIA] {n} alerta{'s' if n > 1 else ''} de prazo" if n > 1 else f"[CRM ECOIA] {alerts[0].title}"
+        tag = f"[{get_brand().product}]"
+        subject = f"{tag} {n} alerta{'s' if n > 1 else ''} de prazo" if n > 1 else f"{tag} {alerts[0].title}"
         body = f"Olá, {recipient.full_name}.\n" + "\n".join(lines) + self.footer()
         error = self.send([recipient.email], subject, body)
         attempts = []
